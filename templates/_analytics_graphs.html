@@ -1,0 +1,141 @@
+<section
+    class="analytics-dashboard"
+    id="attendanceAnalyticsRoot"
+    data-api-url="{{ analytics_api_url }}"
+    data-mode="{{ analytics_mode }}"
+    data-report-type="{{ analytics_report_type or '' }}"
+>
+    <div class="card analytics-overview-card">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">Attendance Overview</h2>
+                <p class="card-subtitle" id="analyticsSubtitle">
+                    Overall Present and Absent percentages across completed lectures
+                    {%- if analytics.filters and analytics.filters.subject %} · Subject: <strong>{{ analytics.filters.subject }}</strong>{% endif -%}
+                </p>
+            </div>
+            <div class="toolbar-group">
+                <div class="analytics-status-legend" aria-label="Status color legend">
+                    <span class="analytics-legend-item"><span class="analytics-legend-dot is-present"></span>Present</span>
+                    <span class="analytics-legend-item"><span class="analytics-legend-dot is-absent"></span>Absent</span>
+                    <span class="analytics-legend-item"><span class="analytics-legend-dot is-late"></span>Late</span>
+                </div>
+                <div class="history-loading-inline" id="analyticsLoadingIndicator" hidden aria-live="polite">
+                    <span class="history-spinner" aria-hidden="true"></span>
+                    <span>Loading analytics...</span>
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" id="analyticsRefreshBtn">Refresh</button>
+            </div>
+        </div>
+
+        <div class="alert alert-error analytics-alert" id="analyticsErrorAlert" role="alert" hidden></div>
+
+        <div class="analytics-kpi-grid" id="analyticsSummaryStrip">
+            <div class="analytics-kpi-card analytics-kpi-present">
+                <span class="analytics-kpi-label">Present</span>
+                <strong class="analytics-kpi-value teal mono" id="anSumPresentPct">
+                    {{ (analytics.summary.present_percentage ~ '%') if analytics.summary.present_percentage is not none else '—' }}
+                </strong>
+                <span class="analytics-kpi-sub" id="anSumPresentSub">
+                    {{ analytics.summary.attended }} present
+                </span>
+            </div>
+
+            <div class="analytics-kpi-card analytics-kpi-absent">
+                <span class="analytics-kpi-label">Absent</span>
+                <strong class="analytics-kpi-value red mono" id="anSumAbsentPct">
+                    {{ (analytics.summary.absent_percentage ~ '%') if analytics.summary.absent_percentage is not none else '—' }}
+                </strong>
+                <span class="analytics-kpi-sub" id="anSumAbsentSub">
+                    {{ analytics.summary.absent }} absent
+                </span>
+            </div>
+
+            <div class="analytics-kpi-card">
+                <span class="analytics-kpi-label">Lectures</span>
+                <strong class="analytics-kpi-value mono" id="anSumLectures">
+                    {{ analytics.summary.conducted_lectures }}
+                </strong>
+                <span class="analytics-kpi-sub" id="anSumLecturesSub">
+                    completed lecture{{ '' if analytics.summary.conducted_lectures == 1 else 's' }}
+                </span>
+            </div>
+        </div>
+    </div>
+
+    <div class="analytics-grid">
+        <!-- A. Monthly Attendance -->
+        <article class="card chart-card" id="sectionMonthlyAttendance">
+            <div class="chart-card-head">
+                <div>
+                    <h3 class="chart-title">Monthly Attendance</h3>
+                    <p class="chart-subtitle">Present and Absent percentage by month</p>
+                </div>
+                <div class="chart-head-controls">
+                    <select id="analyticsMonthSelect" class="select select-sm" aria-label="Select Month">
+                        <option value="">All Months</option>
+                        {% for m in analytics.monthly_trend %}
+                            <option value="{{ m.month }}">{{ m.label }}</option>
+                        {% endfor %}
+                    </select>
+                    <span class="chart-meta-pill" id="metaMonthlyAttendance"></span>
+                </div>
+            </div>
+            <div class="chart-host" id="chartMonthlyAttendance" aria-label="Monthly Attendance chart"></div>
+        </article>
+
+        <!-- B. Weekly Attendance -->
+        <article class="card chart-card" id="sectionWeeklyAttendance">
+            <div class="chart-card-head">
+                <div>
+                    <h3 class="chart-title">Weekly Attendance</h3>
+                    <p class="chart-subtitle">Present and Absent percentage across lecture weeks</p>
+                </div>
+                <span class="chart-meta-pill" id="metaWeeklyAttendance"></span>
+            </div>
+            <div class="chart-host" id="chartWeeklyAttendance" aria-label="Weekly Attendance chart"></div>
+        </article>
+
+        <!-- C. Subject-wise Attendance -->
+        <article class="card chart-card" id="sectionSubjectAttendance">
+            <div class="chart-card-head">
+                <div>
+                    <h3 class="chart-title">Subject-wise Attendance</h3>
+                    <p class="chart-subtitle">Present and Absent percentage for each subject</p>
+                </div>
+                <span class="chart-meta-pill" id="metaSubjectAttendance"></span>
+            </div>
+            <div class="chart-host" id="chartSubjectAttendance" aria-label="Subject-wise Attendance chart"></div>
+        </article>
+
+        <!-- D. Student-wise Attendance -->
+        <article class="card chart-card" id="sectionStudentAttendance">
+            <div class="chart-card-head">
+                <div>
+                    <h3 class="chart-title">Student-wise Attendance</h3>
+                    <p class="chart-subtitle">Overall Present and Absent percentage and monthly trend</p>
+                </div>
+                <div class="chart-head-controls">
+                    <div class="history-loading-inline" id="studentAnalyticsLoading" hidden aria-live="polite">
+                        <span class="history-spinner" aria-hidden="true"></span>
+                        <span>Loading...</span>
+                    </div>
+                    <select id="analyticsStudentSelect" name="student_id" class="select select-sm" aria-label="Select Student">
+                        <option value="">Select a student...</option>
+                        {% for stu in students_list %}
+                            <option value="{{ stu.id }}" {% if filters.student_id == stu.id %}selected{% endif %}>
+                                {{ stu.student_name }}{% if stu.roll_number %} ({{ stu.roll_number }}){% endif %}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+            <div class="alert alert-error analytics-alert-inline" id="studentAnalyticsError" role="alert" hidden></div>
+            <div class="chart-host" id="chartStudentAttendance" aria-label="Student-wise Attendance section"></div>
+        </article>
+    </div>
+
+    <div class="analytics-tooltip" id="analyticsTooltip" role="tooltip" hidden></div>
+    <script type="application/json" id="analyticsInitialData">{{ analytics | tojson }}</script>
+    <script type="application/json" id="analyticsInitialStudentData">{{ student_analytics | tojson }}</script>
+</section>

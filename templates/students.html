@@ -1,0 +1,345 @@
+{% extends "base.html" %}
+
+{% block title %}Students{% endblock %}
+{% block page_title %}Students{% endblock %}
+
+{% block content %}
+<section class="card collapsible-panel" id="studentRegisterPanel" {% if not open_panel %}hidden{% endif %}>
+    <div class="card-header">
+        <div>
+            <h2 class="card-title">Student Enrollment &amp; Registration</h2>
+            <p class="card-subtitle">Collect student details via Google Form or register a student manually with photo validation</p>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" id="closeStudentPanelBtn">Cancel</button>
+    </div>
+
+    <div class="card-body">
+        <div class="mode-tabs" role="tablist" aria-label="Student registration mode">
+            <button
+                type="button"
+                class="mode-tab {{ 'active' if active_tab != 'manual' else '' }}"
+                data-student-tab="link"
+                role="tab"
+                aria-selected="{{ 'true' if active_tab != 'manual' else 'false' }}"
+            >
+                Google Form
+            </button>
+            <button
+                type="button"
+                class="mode-tab {{ 'active' if active_tab == 'manual' else '' }}"
+                data-student-tab="manual"
+                role="tab"
+                aria-selected="{{ 'true' if active_tab == 'manual' else 'false' }}"
+            >
+                Add Manually
+            </button>
+        </div>
+
+        <div id="studentLinkTab" {% if active_tab == 'manual' %}hidden{% endif %}>
+            <form method="post" action="{{ url_for('save_google_form_config') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="form-grid">
+                    <div class="form-group full">
+                        <label class="form-label" for="googleFormUrlInput">Google Form URL</label>
+                        <input
+                            class="input"
+                            type="url"
+                            id="googleFormUrlInput"
+                            name="google_form_url"
+                            value="{{ google_form_url or '' }}"
+                            placeholder="https://docs.google.com/forms/d/e/.../viewform or https://forms.gle/..."
+                        >
+                        <span class="form-hint">Configure your Google Form containing: <strong>Student Name</strong>, <strong>Roll Number</strong>, <strong>Class</strong>, <strong>Division</strong>, and <strong>Student Photo</strong> upload.</span>
+                    </div>
+                </div>
+                <div class="toolbar-group" style="margin-top: 12px; justify-content: space-between; flex-wrap: wrap;">
+                    <div class="toolbar-group">
+                        {% if google_form_url %}
+                            <a href="{{ google_form_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-teal btn-sm">Open Google Form</a>
+                            <button type="button" class="btn btn-secondary btn-sm copy-link-btn" data-copy-url="{{ google_form_url }}">Copy Form Link</button>
+                        {% endif %}
+                        <a href="{{ url_for('export_google_form_students_csv') }}" class="btn btn-secondary btn-sm">Export Excel-Compatible CSV</a>
+                    </div>
+                    <div class="toolbar-group">
+                        <button type="button" class="btn btn-secondary btn-sm" id="googleFormSyncBtn">Check / Sync Status</button>
+                        <button type="submit" class="btn btn-primary btn-sm">Save Form URL</button>
+                    </div>
+                </div>
+            </form>
+
+            <div class="alert alert-info" style="margin-top: 14px; font-size: 13px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 6px;">
+                    <strong>Google Form &amp; Sheets Sync Status</strong>
+                    {% if google_webhook_configured or google_sheets_configured %}
+                        <span class="badge badge-approved">Configured</span>
+                    {% else %}
+                        <span class="badge badge-neutral">Setup Required</span>
+                    {% endif %}
+                </div>
+                <p style="margin: 0 0 6px 0;">
+                    Use <strong>Add Manually</strong> at any time for immediate local enrollment with YuNet + SFace verification.
+                    For automated Google Form → Excel/Sheets → SQLite → SFace sync:
+                </p>
+                <ul style="margin: 0 0 6px 18px; padding: 0;">
+                    <li><strong>Required Form Fields:</strong> Student Name, Roll Number, Class, Division, Student Photo (note: Google Forms file uploads require student Google sign-in).</li>
+                    <li><strong>Apps Script Webhook:</strong> Set <code>FACETRACK_GOOGLE_WEBHOOK_SECRET</code> in server environment and post form responses with header <code>X-FaceTrack-Secret</code> to <code>/api/google-form/webhook</code>.</li>
+                    <li><strong>No Secrets in Frontend:</strong> API keys and webhook secrets must remain strictly in server environment variables.</li>
+                </ul>
+                <div id="googleFormSyncFeedback" class="muted" style="font-size: 12px;" hidden></div>
+            </div>
+        </div>
+
+        <form method="post" action="{{ url_for('students') }}" enctype="multipart/form-data" id="studentManualTab" {% if active_tab != 'manual' %}hidden{% endif %}>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="add_student">
+            <input type="hidden" name="unknown_face_id" id="manualUnknownFaceId" value="{{ unknown_capture.id if unknown_capture else '' }}">
+
+            <div id="manualStudentFormAlert" class="alert alert-error" hidden style="margin-bottom: 12px;"></div>
+
+            {% if unknown_capture %}
+            <div class="student-photo-preview-card" id="unknownCapturePreviewCard" style="margin-bottom: 14px; flex-wrap: wrap;">
+                <img
+                    src="{{ url_for('unknown_face_image', capture_id=unknown_capture.id) }}"
+                    alt="Captured unknown face preview"
+                    class="student-photo-preview-img"
+                >
+                <div class="student-photo-preview-meta" style="flex: 1; min-width: 240px;">
+                    <strong>Sample 1 — Captured Unknown Face #{{ unknown_capture.id }}</strong>
+                    <div class="muted" style="font-size: 12px;">
+                        Captured: <span class="mono">{{ unknown_capture.capture_date }} {{ unknown_capture.capture_time|time12 }}</span>
+                    </div>
+                    <div class="muted" style="font-size: 12px;">
+                        Included automatically as your initial face sample. Add 4–5 additional clear photos of this same student below for stronger SFace recognition (5–6 samples total). Original evidence is preserved safely.
+                    </div>
+                    <div style="margin-top: 8px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+                        <span class="badge badge-approved" id="unknownSampleCountBadge">1 original sample (add up to 5 more)</span>
+                        <button type="button" class="btn btn-secondary btn-sm" id="clearUnknownCaptureBtn">Use Single Uploaded Photo Instead</button>
+                    </div>
+                </div>
+
+                <div style="width: 100%; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border);">
+                    <label class="form-label" for="additionalPhotosInput">Additional Face Samples (Recommended: 4–5 clear photos of the same student · JPG, JPEG, PNG · max 2 MB each)</label>
+                    <input
+                        class="input"
+                        type="file"
+                        id="additionalPhotosInput"
+                        name="additional_photos"
+                        accept=".jpg,.jpeg,.png,image/jpeg,image/png"
+                        multiple
+                    >
+                    <div id="additionalSamplesGrid" style="display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px;"></div>
+                </div>
+            </div>
+            {% endif %}
+
+            <div class="form-grid">
+                <div class="form-group full">
+                    <label class="form-label" for="stuName">Student Name</label>
+                    <input
+                        class="input"
+                        type="text"
+                        id="stuName"
+                        name="student_name"
+                        value="{{ manual_form.student_name if manual_form else '' }}"
+                        placeholder="e.g. Pooja Mane"
+                        required
+                    >
+                    <span class="form-hint">Enter the student's full name for attendance and face recognition.</span>
+                </div>
+
+                <div class="form-group full">
+                    <label class="form-label" for="stuRoll">Roll Number</label>
+                    <input
+                        class="input"
+                        type="text"
+                        id="stuRoll"
+                        name="roll_number"
+                        value="{{ manual_form.roll_number if manual_form else '' }}"
+                        placeholder="e.g. TE-01"
+                        required
+                    >
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="stuClass">Class</label>
+                    <input class="input" type="text" id="stuClass" name="class_name" value="{{ (manual_form.class_name if manual_form and manual_form.class_name else current_teacher.class_name) }}" list="studentClassList" required>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="stuDiv">Division</label>
+                    <input class="input" type="text" id="stuDiv" name="division" value="{{ (manual_form.division if manual_form and manual_form.division else current_teacher.division) }}" list="studentDivList" required>
+                </div>
+
+                <div class="form-group full" id="manualPhotoUploadGroup" {% if unknown_capture %}hidden{% endif %}>
+                    <label class="form-label" for="stuPhoto">Student Photo (JPG, JPEG, PNG · max 2 MB)</label>
+                    <input
+                        class="input"
+                        type="file"
+                        id="stuPhoto"
+                        name="student_photo"
+                        accept=".jpg,.jpeg,.png,image/jpeg,image/png"
+                    >
+                    <span class="form-hint">Upload a clear, well-lit, single-face photo to generate the student's SFace recognition profile.</span>
+                    <div class="student-photo-preview-card" id="stuPhotoPreviewWrap" hidden style="margin-top: 8px;">
+                        <img id="stuPhotoPreviewImg" src="" alt="Selected student photo preview" class="student-photo-preview-img">
+                        <div class="student-photo-preview-meta">
+                            <strong id="stuPhotoFileName">Selected photo</strong>
+                            <div class="muted" style="font-size: 12px;">Preview ready. You can change or clear the photo before submitting.</div>
+                            <div class="toolbar-group" style="margin-top: 6px;">
+                                <button type="button" class="btn btn-secondary btn-sm" id="changeStuPhotoBtn">Change Photo</button>
+                                <button type="button" class="btn btn-secondary btn-sm" id="clearStuPhotoBtn">Remove</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="toolbar-group" style="margin-top: 14px; justify-content: flex-end;">
+                <button type="button" class="btn btn-secondary" data-close-student-panel>Cancel</button>
+                <button type="submit" class="btn btn-primary" id="manualAddSubmitBtn">Save Student</button>
+            </div>
+        </form>
+
+        <datalist id="studentClassList">
+            {% for cls, div in class_divisions %}
+                <option value="{{ cls }}"></option>
+            {% endfor %}
+        </datalist>
+        <datalist id="studentDivList">
+            {% for cls, div in class_divisions %}
+                <option value="{{ div }}"></option>
+            {% endfor %}
+        </datalist>
+    </div>
+</section>
+
+<section class="card">
+    <div class="card-header">
+        <div>
+            <h2 class="card-title">Student List</h2>
+            <p class="card-subtitle">{{ roster|length }} student(s) shown · Shortage alert below {{ shortage_threshold }}%</p>
+        </div>
+        <button
+            type="button"
+            class="btn btn-primary btn-sm"
+            id="openStudentPanelBtn"
+            aria-expanded="{{ 'true' if open_panel else 'false' }}"
+        >
+            + Register Student
+        </button>
+    </div>
+
+    <form method="get" action="{{ url_for('students') }}" class="toolbar">
+        <div class="toolbar-group">
+            <input
+                type="text"
+                name="q"
+                class="input"
+                value="{{ filters.q }}"
+                placeholder="Search name, roll, or ID..."
+                aria-label="Search students"
+            >
+            <select name="class_name" class="select" aria-label="Filter by class">
+                <option value="">All Classes</option>
+                {% for cls, div in class_divisions %}
+                    <option value="{{ cls }}" {% if filters.class_name == cls %}selected{% endif %}>{{ cls }}</option>
+                {% endfor %}
+            </select>
+            <select name="reg_status" class="select" aria-label="Filter by registration status" style="min-width: 140px;">
+                <option value="">All Statuses</option>
+                <option value="Enrolled" {% if filters.reg_status == 'Enrolled' %}selected{% endif %}>Enrolled &amp; Ready</option>
+                <option value="Pending" {% if filters.reg_status == 'Pending' %}selected{% endif %}>Pending / Error</option>
+            </select>
+            <label class="consent-label" style="font-size: 13px;">
+                <input type="checkbox" name="low_attendance" value="1" {% if filters.low_attendance %}checked{% endif %}>
+                <span>Low Attendance (&lt; {{ shortage_threshold }}%)</span>
+            </label>
+        </div>
+        <div class="toolbar-group">
+            <button type="submit" class="btn btn-primary btn-sm">Filter</button>
+            <a href="{{ url_for('students') }}" class="btn btn-secondary btn-sm">Reset</a>
+        </div>
+    </form>
+
+    {% if roster %}
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Student Name</th>
+                        <th>Roll Number</th>
+                        <th>Class / Division</th>
+                        <th>Attendance</th>
+                        <th>Registration Status</th>
+                        <th>Registration Date</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for stu in roster %}
+                        <tr>
+                            <td>
+                                <a href="{{ url_for('student_detail', student_id=stu.id) }}"><strong>{{ stu.student_name }}</strong></a>
+                                {% if stu.institutional_id %}
+                                    <div class="muted mono" style="font-size: 12px;">ID: {{ stu.institutional_id }}</div>
+                                {% endif %}
+                            </td>
+                            <td class="{{ 'mono' if stu.roll_number else 'muted' }}">{{ stu.roll_number or '—' }}</td>
+                            <td>{{ stu.class_name }} ({{ stu.division }})</td>
+                            <td>
+                                {% if stu.attendance_percentage is not none %}
+                                    <span class="badge {{ 'badge-absent' if stu.attendance_status == 'Low attendance' else ('badge-late' if stu.attendance_status == 'At threshold' else 'badge-present') }}">
+                                        {{ stu.attendance_percentage }}% ({{ stu.attended_lectures }}/{{ stu.eligible_lectures }}) · {{ stu.attendance_status }}
+                                    </span>
+                                {% else %}
+                                    <span class="badge badge-neutral">{{ stu.attendance_status or 'No eligible lectures' }}</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% set reg_st = stu.registration_status or 'Enrolled' %}
+                                {% set tmpl_st = stu.template_status or 'Ready' %}
+                                {% if reg_st == 'Enrolled' and tmpl_st == 'Ready' %}
+                                    <span class="badge badge-present">Enrolled</span>
+                                {% elif tmpl_st == 'Failed' %}
+                                    <span class="badge badge-absent" title="{{ stu.registration_error or '' }}">Pending (Template Error)</span>
+                                    {% if stu.registration_error %}
+                                        <div class="muted" style="font-size: 11px; margin-top: 3px; max-width: 220px;">{{ stu.registration_error }}</div>
+                                    {% endif %}
+                                {% else %}
+                                    <span class="badge badge-pending">{{ reg_st }}</span>
+                                {% endif %}
+                            </td>
+                            <td class="mono">{{ stu.created_at[:10] if stu.created_at else '—' }}</td>
+                            <td>
+                                <div class="toolbar-group" style="gap: 6px;">
+                                    <a href="{{ url_for('student_detail', student_id=stu.id) }}" class="btn btn-secondary btn-sm">History</a>
+                                    {% if stu.template_status and stu.template_status != 'Ready' %}
+                                        <form method="post" action="{{ url_for('retry_student_templates_route', student_id=stu.id) }}" style="display: inline;">
+                                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                            <button type="submit" class="btn btn-secondary btn-sm">Retry Templates</button>
+                                        </form>
+                                    {% endif %}
+                                    <form
+                                        method="post"
+                                        action="{{ url_for('delete_student_route', student_id=stu.id) }}"
+                                        data-confirm="Remove {{ stu.student_name }} from the student list?"
+                                        style="display: inline;"
+                                    >
+                                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                        <button type="submit" class="btn btn-danger btn-sm">Remove</button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% else %}
+        <div class="empty-state">
+            <h3>No students matched</h3>
+            <p>Clear your filters or click <strong>+ Register Student</strong> to generate a self-registration link or add a student manually.</p>
+        </div>
+    {% endif %}
+</section>
+{% endblock %}

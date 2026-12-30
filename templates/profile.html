@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+
+{% block title %}Profile{% endblock %}
+{% block page_title %}Profile{% endblock %}
+
+{% block content %}
+<div class="two-col">
+    <section class="card">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">Teacher Details</h2>
+                <p class="card-subtitle">Update your account details</p>
+            </div>
+            <span class="badge {{ 'badge-present' if current_teacher.is_active else 'badge-absent' }}">
+                {{ 'Active' if current_teacher.is_active else 'Inactive' }}
+            </span>
+        </div>
+        <div class="card-body">
+            <div class="info-list">
+                <div class="info-item">
+                    <div class="info-label">Username</div>
+                    <div class="info-value mono">{{ current_teacher.username }}</div>
+                </div>
+                <div class="info-item">
+                    <div class="info-label">Created</div>
+                    <div class="info-value mono">{{ current_teacher.created_at[:10] }}</div>
+                </div>
+                <div class="info-item">
+                    <div class="info-label">Lectures</div>
+                    <div class="info-value">{{ lecture_count }}</div>
+                </div>
+                <div class="info-item">
+                    <div class="info-label">Students</div>
+                    <div class="info-value">{{ roster_count }}</div>
+                </div>
+            </div>
+
+            <form method="post" action="{{ url_for('profile') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="action" value="update_profile">
+                <div class="form-grid">
+                    <div class="form-group full">
+                        <label class="form-label" for="profName">Full Name</label>
+                        <input class="input" type="text" id="profName" name="full_name" value="{{ current_teacher.full_name }}" required>
+                    </div>
+                    <div class="form-group full">
+                        <label class="form-label" for="profSubject">Subject</label>
+                        <input class="input" type="text" id="profSubject" name="subject" value="{{ current_teacher.subject }}" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="profClass">Class</label>
+                        <input class="input" type="text" id="profClass" name="class_name" value="{{ current_teacher.class_name }}" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="profDiv">Division</label>
+                        <input class="input" type="text" id="profDiv" name="division" value="{{ current_teacher.division }}" required>
+                    </div>
+                </div>
+
+                <div style="margin-top: 14px;">
+                    <button type="submit" class="btn btn-primary">Save Changes</button>
+                </div>
+            </form>
+        </div>
+    </section>
+
+    <section class="card">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">Change Password</h2>
+                <p class="card-subtitle">Keep your account credentials secure</p>
+            </div>
+        </div>
+        <div class="card-body">
+            <form method="post" action="{{ url_for('profile') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="action" value="change_password">
+                <div class="form-grid">
+                    <div class="form-group full">
+                        <label class="form-label" for="curPass">Current Password</label>
+                        <input class="input" type="password" id="curPass" name="current_password" autocomplete="current-password" required>
+                    </div>
+                    <div class="form-group full">
+                        <label class="form-label" for="newPass">New Password</label>
+                        <input class="input" type="password" id="newPass" name="new_password" minlength="8" autocomplete="new-password" required>
+                    </div>
+                    <div class="form-group full">
+                        <label class="form-label" for="confPass">Confirm New Password</label>
+                        <input class="input" type="password" id="confPass" name="confirm_password" minlength="8" autocomplete="new-password" required>
+                    </div>
+                </div>
+
+                <div style="margin-top: 14px;">
+                    <button type="submit" class="btn btn-teal">Update Password</button>
+                </div>
+            </form>
+        </div>
+    </section>
+</div>
+{% endblock %}

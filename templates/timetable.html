@@ -1,0 +1,395 @@
+{% extends "base.html" %}
+
+{% block title %}Semester Timetable{% endblock %}
+{% block page_title %}Semester Timetable{% endblock %}
+{% block page_subtitle %}<p class="page-meta">Manage semester dates, upload a timetable PDF/image for automatic setup, or add slots manually</p>{% endblock %}
+
+{% block content %}
+<div id="timetablePageRoot"
+     data-semester-id="{{ selected_semester.id if selected_semester else '' }}"
+     data-existing-count="{{ entries | length }}"
+     data-default-class="{{ selected_semester.class_name if selected_semester else current_teacher.class_name }}"
+     data-default-division="{{ selected_semester.division if selected_semester else current_teacher.division }}"
+     data-day-names='{{ day_names | tojson | forceescape }}'>
+
+    <!-- 1. Semester Management -->
+    <section class="card" id="semesterManagementSection">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">Semester Configuration</h2>
+                <p class="card-subtitle">Set active semester start/end dates. Historical lectures and attendance are always preserved.</p>
+            </div>
+            <div class="toolbar-group">
+                {% if semesters %}
+                    <select id="semesterSwitcher" class="select" aria-label="Select Semester">
+                        {% for sem in semesters %}
+                            <option value="{{ sem.id }}" {% if selected_semester and sem.id == selected_semester.id %}selected{% endif %}>
+                                {{ sem.name }} ({{ sem.class_name }} {{ sem.division }}) · {{ sem.start_date }} to {{ sem.end_date }}{% if sem.is_active %} [Active]{% endif %}
+                            </option>
+                        {% endfor %}
+                    </select>
+                {% endif %}
+                <button type="button" class="btn btn-primary btn-sm" id="toggleSemesterFormBtn">+ New / Edit Semester</button>
+            </div>
+        </div>
+
+        <div class="card-body">
+            {% if selected_semester %}
+                <div class="info-list" style="margin-bottom: 12px;">
+                    <div class="info-item">
+                        <div class="info-label">Selected Semester</div>
+                        <div class="info-value">{{ selected_semester.name }}</div>
+                    </div>
+                    <div class="info-item">
+                        <div class="info-label">Class &amp; Division</div>
+                        <div class="info-value">{{ selected_semester.class_name }} ({{ selected_semester.division }})</div>
+                    </div>
+                    <div class="info-item">
+                        <div class="info-label">Effective Date Range</div>
+                        <div class="info-value mono">{{ selected_semester.start_date }} to {{ selected_semester.end_date }}</div>
+                    </div>
+                    <div class="info-item">
+                        <div class="info-label">Configured Weekly Slots</div>
+                        <div class="info-value">{{ entries | length }} slot(s)</div>
+                    </div>
+                </div>
+            {% else %}
+                <div class="alert alert-info">
+                    No semester configured yet. Create a semester below or upload a semester timetable PDF/image to configure your active schedule (automatic lectures only start once a confirmed timetable is active).
+                </div>
+            {% endif %}
+
+            <form method="post" action="{{ url_for('save_semester_route') }}" id="semesterForm" {% if selected_semester %}hidden{% endif %} style="margin-top: 12px;">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="semester_id" id="semIdInput" value="">
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label class="form-label" for="semName">Semester Name</label>
+                        <input class="input" type="text" id="semName" name="name" placeholder="e.g. Sem V (2026-27)" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="semClass">Class</label>
+                        <input class="input" type="text" id="semClass" name="class_name" value="{{ current_teacher.class_name }}" list="ttClassesList" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="semDiv">Division</label>
+                        <input class="input" type="text" id="semDiv" name="division" value="{{ current_teacher.division }}" list="ttDivsList" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="semStart">Start Date</label>
+                        <input class="input" type="date" id="semStart" name="start_date" value="{{ today_str }}" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="semEnd">End Date</label>
+                        <input class="input" type="date" id="semEnd" name="end_date" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="semNotes">Notes (optional)</label>
+                        <input class="input" type="text" id="semNotes" name="notes" placeholder="e.g. Odd semester regular timetable">
+                    </div>
+                    <div class="form-group full">
+                        <label class="consent-label">
+                            <input type="checkbox" name="is_active" id="semActiveCheck" value="1" checked>
+                            <span>Set as active semester for this class and division</span>
+                        </label>
+                    </div>
+                </div>
+                <div class="toolbar-group" style="margin-top: 12px; justify-content: flex-end;">
+                    <button type="button" class="btn btn-secondary" id="cancelSemesterFormBtn">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Save Semester</button>
+                </div>
+            </form>
+
+            {% if selected_semester %}
+                <div class="toolbar-group" style="justify-content: flex-end; flex-wrap: wrap;">
+                    <button
+                        type="button"
+                        class="btn btn-teal btn-sm"
+                        id="replaceActiveTimetableBtn"
+                    >
+                        Replace Active Timetable
+                    </button>
+                    <button
+                        type="button"
+                        class="btn btn-secondary btn-sm"
+                        id="editCurrentSemesterBtn"
+                        data-id="{{ selected_semester.id }}"
+                        data-name="{{ selected_semester.name }}"
+                        data-class="{{ selected_semester.class_name }}"
+                        data-division="{{ selected_semester.division }}"
+                        data-start="{{ selected_semester.start_date }}"
+                        data-end="{{ selected_semester.end_date }}"
+                        data-notes="{{ selected_semester.notes or '' }}"
+                        data-active="{{ '1' if selected_semester.is_active else '0' }}"
+                    >
+                        Edit Semester Dates
+                    </button>
+                    {% if entries %}
+                        <form method="post" action="{{ url_for('clear_semester_entries_route', semester_id=selected_semester.id) }}" data-confirm="Clear all {{ entries | length }} weekly slot(s) from '{{ selected_semester.name }}'? The semester configuration, historical lectures, and attendance history will be preserved." style="display: inline;">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="btn btn-secondary btn-sm" style="color: #b91c1c; border-color: #fecaca;">Clear All Slots</button>
+                        </form>
+                    {% endif %}
+                    <form method="post" action="{{ url_for('delete_semester_route', semester_id=selected_semester.id) }}" data-confirm="{% if selected_semester.is_active %}WARNING: '{{ selected_semester.name }}' is your ACTIVE semester! Deleting it will remove its weekly timetable slots and stop auto-scheduled lectures until a new timetable is activated. Historical lectures and attendance will be preserved. Delete this active semester?{% else %}Delete semester '{{ selected_semester.name }}' and its weekly timetable slots? Historical lectures and attendance will be preserved.{% endif %}" style="display: inline;">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        {% if selected_semester.is_active %}
+                            <input type="hidden" name="require_active_confirm" value="1">
+                            <input type="hidden" name="confirm_active" value="1">
+                        {% endif %}
+                        <button type="submit" class="btn btn-danger btn-sm">Delete Semester</button>
+                    </form>
+                </div>
+            {% endif %}
+        </div>
+    </section>
+
+    <!-- 2. Direct Upload Semester Timetable (Auto-Extract, Validate, Save & Sync) -->
+    <section class="card" id="uploadTimetableSection">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">Upload Semester Timetable (PDF / Image)</h2>
+                <p class="card-subtitle">Upload a timetable PDF or photo — FaceTrack extracts, validates, saves weekly slots, and syncs the scheduler automatically. Historical attendance is always preserved.</p>
+            </div>
+        </div>
+        <div class="card-body">
+            <form method="post" action="{{ url_for('upload_timetable_ocr_route') }}" enctype="multipart/form-data" id="ocrUploadForm">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="semester_id" value="{{ selected_semester.id if selected_semester else '' }}">
+                <input type="hidden" name="replace_existing" value="1">
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label class="form-label" for="ocrClass">Class (optional override)</label>
+                        <input class="input" type="text" id="ocrClass" name="class_name" value="{{ selected_semester.class_name if selected_semester else current_teacher.class_name }}">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="ocrDiv">Division (optional override)</label>
+                        <input class="input" type="text" id="ocrDiv" name="division" value="{{ selected_semester.division if selected_semester else current_teacher.division }}">
+                    </div>
+                    <div class="form-group full">
+                        <label class="form-label" for="ocrImageFile">Timetable File (PDF, PNG, JPG, WEBP, BMP, TIFF · Max 10 MB)</label>
+                        <input class="input" type="file" id="ocrImageFile" name="timetable_image" accept=".pdf,.png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff,image/*,application/pdf" required>
+                    </div>
+                </div>
+                <div class="toolbar-group" style="margin-top: 12px;">
+                    <button type="submit" class="btn btn-teal" id="ocrUploadSubmitBtn">Upload &amp; Integrate Timetable</button>
+                    <span class="muted" id="ocrUploadStatus"></span>
+                </div>
+                <div id="ocrUploadAlert" class="alert" hidden style="margin-top: 12px;"></div>
+            </form>
+
+            {% if uploads %}
+                <div style="margin-top: 20px; border-top: 1px solid var(--border); padding-top: 14px;">
+                    <div class="card-header" style="padding: 0 0 8px 0; border-bottom: none;">
+                        <div>
+                            <h3 style="font-size: 14px; color: var(--navy);">Uploaded Timetable Files</h3>
+                            <p class="card-subtitle">Reference copies of uploaded timetables. Deleting a file never deletes active slots or attendance history.</p>
+                        </div>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="table">
+                            <thead>
+                                <tr>
+                                    <th>File</th>
+                                    <th>Class / Div</th>
+                                    <th>Status</th>
+                                    <th>Uploaded</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for up in uploads %}
+                                    <tr>
+                                        <td>
+                                            <strong>{{ up.original_filename }}</strong>
+                                            {% if up.semester_name %}
+                                                <div class="muted" style="font-size: 11px;">{{ up.semester_name }}</div>
+                                            {% endif %}
+                                        </td>
+                                        <td>{{ up.class_name }} ({{ up.division }})</td>
+                                        <td>
+                                            {% set disp_status = 'Not Activated' if up.ocr_status == 'Ready for Confirmation' else up.ocr_status %}
+                                            <span class="badge {{ 'badge-present' if disp_status == 'Activated' else ('badge-absent' if disp_status == 'Failed' else 'badge-neutral') }}">{{ disp_status }}</span>
+                                        </td>
+                                        <td class="mono">{{ up.created_at[:16] if up.created_at else '—' }}</td>
+                                        <td>
+                                            <div class="toolbar-group" style="gap: 6px;">
+                                                <a href="{{ url_for('timetable_upload_image', upload_id=up.id) }}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">View File</a>
+                                                <form method="post" action="{{ url_for('delete_timetable_upload_route', upload_id=up.id) }}" data-confirm="Delete uploaded timetable file '{{ up.original_filename }}'? Active timetable slots and attendance history will be preserved." style="display: inline;">
+                                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                                    <input type="hidden" name="semester_id" value="{{ selected_semester.id if selected_semester else '' }}">
+                                                    <button type="submit" class="btn btn-danger btn-sm">Delete File</button>
+                                                </form>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            {% endif %}
+        </div>
+    </section>
+
+    <!-- 3. Manual Timetable Entry + Weekly Schedule -->
+    <section class="card" id="manualTimetableSection">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">Manual Timetable Entry &amp; Weekly Schedule</h2>
+                <p class="card-subtitle">Add, edit, or remove weekly slots. Overlapping or duplicate lectures are automatically blocked.</p>
+            </div>
+            <div class="toolbar-group">
+                <a href="{{ url_for('lectures', tab='extra') }}" class="btn btn-teal btn-sm">+ Add Extra Lecture</a>
+                <button type="button" class="btn btn-primary btn-sm" id="openManualSlotBtn">+ Add Timetable Slot</button>
+            </div>
+        </div>
+
+        <div class="card-body" id="manualSlotPanel" hidden style="border-bottom: 1px solid var(--border); background: var(--bg-muted);">
+            <div id="manualSlotAlert" class="alert alert-error" hidden style="margin-bottom: 12px;"></div>
+            <form id="manualSlotForm">
+                <input type="hidden" id="msEntryId" value="">
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label class="form-label" for="msDay">Day of Week</label>
+                        <select class="select" id="msDay" required>
+                            {% for d_name in day_names %}
+                                <option value="{{ loop.index0 }}">{{ d_name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="msSubject">Subject Name</label>
+                        <input class="input" type="text" id="msSubject" placeholder="e.g. Data Structures" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="msStart">Start Time</label>
+                        <input class="input" type="time" id="msStart" value="09:00" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="msEnd">End Time</label>
+                        <input class="input" type="time" id="msEnd" value="10:00" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="msType">Lecture / Practical</label>
+                        <select class="select" id="msType">
+                            <option value="Theory">Lecture (Theory)</option>
+                            <option value="Practical">Practical / Lab</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="msRoom">Classroom / Lab (optional)</label>
+                        <input class="input" type="text" id="msRoom" placeholder="e.g. Lab 2 / Room 304">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="msClass">Class</label>
+                        <input class="input" type="text" id="msClass" value="{{ selected_semester.class_name if selected_semester else current_teacher.class_name }}" list="ttClassesList" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="msDiv">Division</label>
+                        <input class="input" type="text" id="msDiv" value="{{ selected_semester.division if selected_semester else current_teacher.division }}" list="ttDivsList" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="msEffFrom">Effective From (optional)</label>
+                        <input class="input" type="date" id="msEffFrom">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="msEffTo">Effective To (optional)</label>
+                        <input class="input" type="date" id="msEffTo">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="msTeacher">Teacher Name (optional)</label>
+                        <input class="input" type="text" id="msTeacher" value="{{ current_teacher.full_name }}" placeholder="Instructor name">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="msNotes">Notes (optional)</label>
+                        <input class="input" type="text" id="msNotes" placeholder="Batch / instructor note">
+                    </div>
+                </div>
+                <div class="toolbar-group" style="margin-top: 12px; justify-content: flex-end;">
+                    <button type="button" class="btn btn-secondary" id="cancelManualSlotBtn">Cancel</button>
+                    <button type="submit" class="btn btn-primary" id="saveManualSlotBtn">Save Timetable Slot</button>
+                </div>
+            </form>
+        </div>
+
+        {% if entries %}
+            <div class="table-wrap">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Day</th>
+                            <th>Time</th>
+                            <th>Subject</th>
+                            <th>Type</th>
+                            <th>Class / Div</th>
+                            <th>Room / Notes</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for ent in entries %}
+                            <tr>
+                                <td><strong>{{ ent.day_name }}</strong></td>
+                                <td class="mono">{{ ent.start_time|time12 }} – {{ ent.end_time|time12 }}</td>
+                                <td>
+                                    <strong>{{ ent.subject }}</strong>
+                                    {% if ent.effective_from or ent.effective_to %}
+                                        <div class="muted mono" style="font-size: 11px;">
+                                            Effective: {{ ent.effective_from or '...' }} to {{ ent.effective_to or '...' }}
+                                        </div>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    <span class="badge {{ 'badge-approved' if ent.lecture_type == 'Practical' else 'badge-neutral' }}">
+                                        {{ ent.lecture_type }}
+                                    </span>
+                                </td>
+                                <td>{{ ent.class_name }} ({{ ent.division }})</td>
+                                <td>
+                                    {% if ent.assigned_teacher %}<div style="font-size: 12px;">{{ ent.assigned_teacher }}</div>{% endif %}
+                                    {% if ent.room %}<span class="mono">{{ ent.room }}</span>{% endif %}
+                                    {% if ent.notes %}<div class="muted" style="font-size: 12px;">{{ ent.notes }}</div>{% endif %}
+                                    {% if not ent.assigned_teacher and not ent.room and not ent.notes %}<span class="muted">—</span>{% endif %}
+                                </td>
+                                <td>
+                                    <div class="toolbar-group" style="gap: 6px;">
+                                        <button
+                                            type="button"
+                                            class="btn btn-secondary btn-sm edit-tt-entry-btn"
+                                            data-entry='{{ ent | tojson | forceescape }}'
+                                        >
+                                            Edit
+                                        </button>
+                                        <form
+                                            method="post"
+                                            action="{{ url_for('delete_timetable_entry_route', entry_id=ent.id) }}"
+                                            data-confirm="Remove '{{ ent.subject }}' ({{ ent.day_name }} {{ ent.start_time|time12 }}) from the weekly timetable? Historical attendance is preserved."
+                                            style="display: inline;"
+                                        >
+                                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                            <input type="hidden" name="semester_id" value="{{ selected_semester.id if selected_semester else '' }}">
+                                            <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                                        </form>
+                                    </div>
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <div class="empty-state">
+                <h3>No weekly timetable entries yet</h3>
+                <p>Upload a printed timetable photo above or click <strong>+ Add Timetable Slot</strong> to build your semester schedule.</p>
+            </div>
+        {% endif %}
+    </section>
+
+    <datalist id="ttClassesList">
+        {% for cls, div in class_divisions %}<option value="{{ cls }}"></option>{% endfor %}
+    </datalist>
+    <datalist id="ttDivsList">
+        {% for cls, div in class_divisions %}<option value="{{ div }}"></option>{% endfor %}
+    </datalist>
+</div>
+{% endblock %}

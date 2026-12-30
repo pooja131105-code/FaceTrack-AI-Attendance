@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <title>Student Self-Registration | FaceTrack</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/facetrack.css') }}">
+</head>
+<body>
+    <main class="auth-page">
+        <div class="auth-box enroll-box">
+            <div class="auth-header">
+                <div class="auth-logo" aria-hidden="true">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M4 8V6a2 2 0 0 1 2-2h2"></path>
+                        <path d="M16 4h2a2 2 0 0 1 2 2v2"></path>
+                        <path d="M20 16v2a2 2 0 0 1-2 2h-2"></path>
+                        <path d="M8 20H6a2 2 0 0 1-2-2v-2"></path>
+                        <circle cx="9.5" cy="10" r="1"></circle>
+                        <circle cx="14.5" cy="10" r="1"></circle>
+                        <path d="M9.5 14.5a3.5 3.5 0 0 0 5 0"></path>
+                    </svg>
+                </div>
+                <h1 class="auth-title">FaceTrack Student Registration</h1>
+                <p class="auth-subtitle">
+                    {% if token_info %}
+                        {{ token_info.class_name }} ({{ token_info.division }}) · Instructor: {{ token_info.teacher_name }}
+                    {% else %}
+                        Self-Enrollment Portal
+                    {% endif %}
+                </p>
+            </div>
+
+            {% if token_error %}
+                <div class="alert alert-error">
+                    {{ token_error }}
+                </div>
+                <p class="muted" style="text-align: center; margin-top: 12px;">
+                    Please request a new registration link from your teacher.
+                </p>
+            {% else %}
+                <div id="enrollAlertBox" class="alert" hidden></div>
+
+                <form id="enrollForm" data-token="{{ token }}">
+                    <div class="form-grid">
+                        <div class="form-group full">
+                            <label class="form-label" for="enrollName">Full Name</label>
+                            <input class="input" type="text" id="enrollName" name="student_name" placeholder="e.g. Aarav Sharma" required>
+                        </div>
+
+                        <div class="form-group">
+                            <label class="form-label" for="enrollRoll">Roll Number</label>
+                            <input class="input" type="text" id="enrollRoll" name="roll_number" placeholder="e.g. 301" required>
+                        </div>
+
+                        <div class="form-group">
+                            <label class="form-label" for="enrollInstId">Student / PRN ID (optional)</label>
+                            <input class="input" type="text" id="enrollInstId" name="institutional_id" placeholder="e.g. PRN-2026-01">
+                        </div>
+
+                        <div class="form-group">
+                            <label class="form-label" for="enrollClass">Class</label>
+                            <input class="input" type="text" id="enrollClass" name="class_name" value="{{ token_info.class_name }}" readonly required>
+                        </div>
+
+                        <div class="form-group">
+                            <label class="form-label" for="enrollDiv">Division</label>
+                            <input class="input" type="text" id="enrollDiv" name="division" value="{{ token_info.division }}" readonly required>
+                        </div>
+                    </div>
+
+                    <div class="consent-box">
+                        <label class="consent-label">
+                            <input type="checkbox" id="enrollConsent" name="consent_given" required>
+                            <span>
+                                <strong>Biometric Privacy &amp; Consent Notice:</strong> I consent to capturing or uploading 5–7 guided facial photos (front, slightly left, slightly right, slightly up, and slightly down) and generating an SFace recognition template solely for classroom attendance verification. My biometric data is managed only by authorized faculty and is never shared publicly.
+                            </span>
+                        </label>
+                    </div>
+
+                    <div class="guided-capture-card">
+                        <div class="guided-header">
+                            <div>
+                                <strong>Guided Face Capture</strong>
+                                <div class="muted" id="poseProgressText">0 / 7 angles captured (minimum 5 required)</div>
+                            </div>
+                            <button type="button" class="btn btn-teal btn-sm" id="enableCameraBtn">
+                                Enable Camera
+                            </button>
+                        </div>
+
+                        <div class="progress-track" aria-hidden="true">
+                            <div class="progress-fill" id="poseProgressBar" style="width: 0%;"></div>
+                        </div>
+
+                        <div class="pose-instruction" id="poseInstruction">
+                            Step 1 of 7: Front-facing view (look straight at the camera)
+                        </div>
+
+                        <div class="enroll-camera-wrap">
+                            <video id="enrollVideo" autoplay playsinline muted class="enroll-video"></video>
+                            <canvas id="enrollCanvas" hidden></canvas>
+                        </div>
+
+                        <input type="file" id="mobileCameraInput" accept="image/*" capture="user" hidden>
+                        <input type="file" id="galleryUploadInput" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" multiple hidden>
+
+                        <div class="toolbar-group enroll-actions" style="justify-content: center; margin-top: 10px;">
+                            <button type="button" class="btn btn-primary" id="capturePoseBtn" disabled>
+                                Capture Current Angle
+                            </button>
+                            <button type="button" class="btn btn-teal" id="mobileCameraBtn" disabled>
+                                Use Phone Camera
+                            </button>
+                            <button type="button" class="btn btn-secondary" id="galleryUploadBtn" disabled>
+                                Upload from Gallery
+                            </button>
+                            <button type="button" class="btn btn-secondary" id="retakeLastBtn" disabled>
+                                Retake Last
+                            </button>
+                            <button type="button" class="btn btn-secondary" id="resetPosesBtn" disabled>
+                                Retake All
+                            </button>
+                        </div>
+
+                        <div class="pose-thumbs" id="poseThumbs"></div>
+                        <p class="form-hint" style="margin-top: 8px; text-align: center;">
+                            Use <strong>Enable Camera</strong> for live guided capture (requires HTTPS on phones), <strong>Use Phone Camera</strong>, or <strong>Upload from Gallery</strong> for clear face photos from different angles.
+                        </p>
+                    </div>
+
+                    <button type="submit" class="btn btn-teal" id="submitEnrollBtn" style="width: 100%; padding: 10px 14px; margin-top: 14px;" disabled>
+                        Submit Registration
+                    </button>
+                </form>
+
+                <div id="enrollSuccessCard" class="empty-state" hidden>
+                    <h3 id="enrollSuccessTitle">Registration Submitted</h3>
+                    <p id="enrollSuccessMessage"></p>
+                </div>
+            {% endif %}
+        </div>
+    </main>
+
+    {% if not token_error %}
+        <script src="{{ url_for('static', filename='js/enroll.js') }}"></script>
+    {% endif %}
+</body>
+</html>

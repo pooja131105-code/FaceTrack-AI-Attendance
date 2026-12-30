@@ -1,0 +1,538 @@
+{% extends "base.html" %}
+
+{% block title %}Holidays & Weekly Offs{% endblock %}
+{% block page_title %}Holidays &amp; Weekly Offs{% endblock %}
+{% block page_subtitle %}<p class="page-meta">Configure weekly offs, public/festival holidays, and vacations. Skips auto-lectures and camera auto-start without altering historical attendance.</p>{% endblock %}
+
+{% block content %}
+<div class="two-col" id="holidaysPageRoot">
+    <!-- Weekly Off Settings -->
+    <section class="card">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">Weekly-Off Configuration</h2>
+                <p class="card-subtitle">Sunday is configured as weekly off by default. Normal lectures and camera auto-start are skipped on off days.</p>
+            </div>
+        </div>
+        <div class="card-body">
+            <form method="post" action="{{ url_for('holidays') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="action" value="update_weekly_off">
+                <div class="weekday-grid">
+                    {% for d_name in day_names %}
+                        <label class="weekday-chip">
+                            <input
+                                type="checkbox"
+                                name="weekly_off_days"
+                                value="{{ loop.index0 }}"
+                                {% if loop.index0 in settings.weekly_off_days %}checked{% endif %}
+                            >
+                            <span>{{ d_name }}</span>
+                        </label>
+                    {% endfor %}
+                </div>
+                <div class="toolbar-group" style="margin-top: 14px; justify-content: flex-end;">
+                    <button type="submit" class="btn btn-primary">Save Weekly-Off Settings</button>
+                </div>
+            </form>
+        </div>
+    </section>
+
+    <!-- Add / Edit Holiday -->
+    <section class="card">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title" id="holidayFormTitle">Add College Holiday / Vacation</h2>
+                <p class="card-subtitle">Preview schedule impact before saving if lectures already exist on the selected date(s).</p>
+            </div>
+        </div>
+        <div class="card-body">
+            <form method="post" action="{{ url_for('holidays') }}" id="holidayForm">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="action" value="create_holiday">
+                <input type="hidden" name="holiday_id" id="holEditId" value="">
+
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label class="form-label" for="holName">Holiday Name</label>
+                        <input class="input" type="text" id="holName" name="name" placeholder="e.g. Diwali Break / Republic Day" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="holType">Category</label>
+                        <select class="select" id="holType" name="holiday_type">
+                            {% for ht in holiday_types %}
+                                <option value="{{ ht }}">{{ ht }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="holStart">Start Date</label>
+                        <input class="input" type="date" id="holStart" name="start_date" value="{{ today_str }}" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="holEnd">End Date (for date range)</label>
+                        <input class="input" type="date" id="holEnd" name="end_date" value="{{ today_str }}" required>
+                    </div>
+                    <div class="form-group full">
+                        <label class="form-label" for="holReason">Reason / Circular Note (optional)</label>
+                        <input class="input" type="text" id="holReason" name="reason" placeholder="e.g. Academic calendar notification">
+                    </div>
+                </div>
+
+                <div id="holidayImpactBox" class="alert alert-warning" hidden style="margin-top: 12px;">
+                    <div id="holidayImpactSummary"></div>
+                    <div style="margin-top: 8px; display: flex; flex-direction: column; gap: 6px;">
+                        <label class="consent-label">
+                            <input type="radio" name="impact_action" value="preserve" checked>
+                            <span><strong>Preserve existing lectures &amp; attendance as-is</strong> (future lectures will not be auto-started on holiday).</span>
+                        </label>
+                        <label class="consent-label">
+                            <input type="radio" name="impact_action" value="cancel_unstarted">
+                            <span><strong>Mark unstarted lectures without attendance as Cancelled</strong> (preserves all recorded attendance).</span>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="toolbar-group" style="margin-top: 14px; justify-content: flex-end;">
+                    <button type="button" class="btn btn-secondary" id="resetHolidayFormBtn" hidden>Cancel Edit</button>
+                    <button type="button" class="btn btn-secondary" id="previewHolidayBtn">Check Impact</button>
+                    <button type="submit" class="btn btn-teal" id="saveHolidayBtn">Save Holiday</button>
+                </div>
+            </form>
+        </div>
+    </section>
+</div>
+
+<!-- Academic Calendar OCR / Review -->
+<section class="card" style="margin-top: 18px;" id="academicCalendarCard">
+    <div class="card-header">
+        <div>
+            <h2 class="card-title">Academic Calendar Import</h2>
+            <p class="card-subtitle">Upload an academic calendar PDF or image. Academic activities are separated from holidays and vacations; nothing is saved or applied until a teacher confirms.</p>
+        </div>
+    </div>
+    <div class="card-body">
+        <form method="post" action="{{ url_for('upload_calendar_ocr_route') }}" enctype="multipart/form-data" class="form-grid">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="form-group">
+                <label class="form-label" for="academicYear">Academic Year (optional)</label>
+                <input class="input" id="academicYear" name="academic_year" list="academicYearOptions" placeholder="e.g. 2025-2026" maxlength="30">
+                <datalist id="academicYearOptions">
+                    {% for ay in academic_years %}<option value="{{ ay }}">{% endfor %}
+                </datalist>
+            </div>
+            <div class="form-group">
+                <label class="form-label" for="calendarImage">Academic Calendar File (PDF or Image)</label>
+                <input class="input" id="calendarImage" type="file" name="calendar_image" accept=".pdf,.png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff,image/*,application/pdf" required>
+                <small class="muted">PDF, PNG, JPG, WEBP, BMP or TIFF; maximum 10 MB. PDF files up to 30 pages are supported.</small>
+            </div>
+            <div class="form-group full">
+                <div class="toolbar-group" style="justify-content:flex-end;">
+                    <button class="btn btn-primary" type="submit">Upload &amp; Extract Draft</button>
+                </div>
+            </div>
+        </form>
+
+        {% if active_calendar_upload %}
+        {% set is_cal_pdf = active_calendar_upload.stored_path.lower().endswith('.pdf') or active_calendar_upload.original_filename.lower().endswith('.pdf') %}
+        <hr style="margin:18px 0;">
+        <div class="toolbar-group" style="justify-content:space-between; align-items:center;">
+            <div>
+                <h3 style="margin:0;">Review extracted calendar entries</h3>
+                <p class="muted" style="margin:4px 0 0;">{{ active_calendar_upload.original_filename }} · Extraction: {{ active_calendar_upload.ocr_status }} · Academic year: {{ active_calendar_upload.academic_year or 'auto / not specified' }}</p>
+            </div>
+            <a class="btn btn-secondary btn-sm" href="{{ url_for('calendar_upload_image', upload_id=active_calendar_upload.id) }}" target="_blank" rel="noopener">{{ 'View uploaded PDF' if is_cal_pdf else 'View uploaded image' }}</a>
+        </div>
+        {% if active_calendar_upload.ocr_raw_text %}
+        <details style="margin:12px 0;">
+            <summary>View raw OCR / extracted text (for cross-checking)</summary>
+            <pre style="white-space:pre-wrap; overflow-wrap:anywhere;">{{ active_calendar_upload.ocr_raw_text }}</pre>
+        </details>
+        {% endif %}
+
+        <!-- Group B: Holidays & Vacations (Requires Confirmation) -->
+        <div style="margin-top: 16px;">
+            <div class="toolbar-group" style="justify-content: space-between; align-items: center;">
+                <div>
+                    <h4 style="margin: 0;">Holidays &amp; Vacations (Confirm to Apply)</h4>
+                    <p class="muted" style="margin: 2px 0 0; font-size: 12px;">Only rows checked under <strong>Confirm?</strong> will be applied as non-working holidays. Month-only entries require exact start and end dates first.</p>
+                </div>
+                <div class="toolbar-group">
+                    <button type="button" class="btn btn-secondary btn-sm" id="confirmExactHolidaysBtn">Confirm Exact-Dated</button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="clearHolidayConfirmsBtn">Clear</button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="addCalendarRowBtn">+ Add Holiday Row</button>
+                </div>
+            </div>
+            <div class="table-wrap" style="margin-top:10px;">
+                <table class="table" id="calendarHolidayDraftTable">
+                    <thead><tr><th>Confirm?</th><th>Holiday / Vacation</th><th>Start date</th><th>End date</th><th>Category</th><th>Working day?</th><th>Note</th><th>Remove</th></tr></thead>
+                    <tbody id="calendarDraftBody">
+                        {% for item in active_calendar_holidays %}
+                        <tr data-calendar-row>
+                            <td><input type="checkbox" data-field="confirmed" aria-label="Confirm holiday"></td>
+                            <td><input class="input" data-field="name" value="{{ item.name }}" maxlength="160" required></td>
+                            <td><input class="input" data-field="start_date" type="date" value="{{ item.start_date or '' }}"></td>
+                            <td><input class="input" data-field="end_date" type="date" value="{{ item.end_date or item.start_date or '' }}"></td>
+                            <td><select class="select" data-field="holiday_type">{% for ht in holiday_types %}<option value="{{ ht }}" {% if item.holiday_type == ht %}selected{% endif %}>{{ ht }}</option>{% endfor %}</select></td>
+                            <td><input type="checkbox" data-field="is_working_day" {% if item.is_working_day %}checked{% endif %} aria-label="Special working day"></td>
+                            <td><span class="muted" style="font-size: 12px;">{{ item.month_label or '' }}{% if item.needs_date_confirmation %} · Verify exact dates{% endif %}</span></td>
+                            <td><button type="button" class="btn btn-danger btn-sm" data-remove-calendar-row>Remove</button></td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Group A: Academic Activities (Non-Holiday) -->
+        <div style="margin-top: 22px;">
+            <div class="toolbar-group" style="justify-content: space-between; align-items: center;">
+                <div>
+                    <h4 style="margin: 0;">Academic Activities (Non-Holiday — Lectures Continue Normally)</h4>
+                    <p class="muted" style="margin: 2px 0 0; font-size: 12px;">Syllabus distribution, meetings, unit tests, workshops, seminars, exhibitions, and practical exams are tracked separately and never cancel lectures.</p>
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" id="addCalendarActivityBtn">+ Add Activity Row</button>
+            </div>
+            <div class="table-wrap" style="margin-top:10px;">
+                <table class="table" id="calendarActivityDraftTable">
+                    <thead><tr><th>Include?</th><th>Academic Activity</th><th>Category</th><th>Month</th><th>Start date (opt.)</th><th>End date (opt.)</th><th>Remove</th></tr></thead>
+                    <tbody id="calendarActivityDraftBody">
+                        {% for act in active_calendar_activities %}
+                        <tr data-activity-row>
+                            <td><input type="checkbox" data-field="included" checked aria-label="Include academic activity"></td>
+                            <td><input class="input" data-field="title" value="{{ act.name }}" maxlength="160" required></td>
+                            <td>
+                                <select class="select" data-field="category">
+                                    {% for cat in ['Academic Planning', 'Commencement', 'Meeting', 'Examination / Test', 'Workshop / Seminar', 'Event / Exhibition', 'Academic Activity'] %}
+                                        <option value="{{ cat }}" {% if act.activity_category == cat %}selected{% endif %}>{{ cat }}</option>
+                                    {% endfor %}
+                                </select>
+                            </td>
+                            <td><input class="input" data-field="month_label" value="{{ act.month_label or '' }}" placeholder="e.g. July 2025"></td>
+                            <td><input class="input" data-field="start_date" type="date" value="{{ act.start_date or '' }}"></td>
+                            <td><input class="input" data-field="end_date" type="date" value="{{ act.end_date or act.start_date or '' }}"></td>
+                            <td><button type="button" class="btn btn-danger btn-sm" data-remove-activity-row>Remove</button></td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="toolbar-group" style="justify-content:flex-end; margin-top:14px;">
+            <button type="button" class="btn btn-teal" id="applyCalendarRowsBtn" data-upload-id="{{ active_calendar_upload.id }}" data-academic-year="{{ active_calendar_upload.academic_year or '' }}">Confirm &amp; Save Calendar</button>
+        </div>
+        <p class="muted" style="margin-top:8px;">Only checked holiday rows are applied as non-working dates. Academic activities are saved to the Academic Activities schedule without cancelling any lectures.</p>
+        {% endif %}
+
+        {% if calendar_uploads %}
+        <details style="margin-top:14px;">
+            <summary>Recent calendar uploads</summary>
+            <ul>
+                {% for item in calendar_uploads %}
+                <li><a href="{{ url_for('holidays', calendar_upload_id=item.id) }}">{{ item.original_filename }}</a> — {{ item.created_at }} · {{ item.ocr_status }} · {{ item.academic_year or 'year not specified' }}</li>
+                {% endfor %}
+            </ul>
+        </details>
+        {% endif %}
+    </div>
+</section>
+
+<script>
+(function () {
+    const body = document.getElementById("calendarDraftBody");
+    const actBody = document.getElementById("calendarActivityDraftBody");
+    const addBtn = document.getElementById("addCalendarRowBtn");
+    const addActBtn = document.getElementById("addCalendarActivityBtn");
+    const confirmExactBtn = document.getElementById("confirmExactHolidaysBtn");
+    const clearConfirmsBtn = document.getElementById("clearHolidayConfirmsBtn");
+    const applyBtn = document.getElementById("applyCalendarRowsBtn");
+    if (!body || !actBody || !applyBtn) return;
+    const csrf = document.querySelector('meta[name="csrf-token"]')?.content || "";
+    const categories = {{ holiday_types | tojson }};
+    const activityCategories = ["Academic Planning", "Commencement", "Meeting", "Examination / Test", "Workshop / Seminar", "Event / Exhibition", "Academic Activity"];
+
+    function addHolidayRow(item = {}) {
+        const tr = document.createElement("tr");
+        tr.setAttribute("data-calendar-row", "");
+        const tdConf = document.createElement("td");
+        const conf = document.createElement("input"); conf.type = "checkbox"; conf.dataset.field = "confirmed"; conf.checked = Boolean(item.confirmed); conf.setAttribute("aria-label", "Confirm holiday"); tdConf.appendChild(conf);
+        const tdName = document.createElement("td");
+        const name = document.createElement("input"); name.className = "input"; name.dataset.field = "name"; name.maxLength = 160; name.required = true; name.value = item.name || ""; name.placeholder = "Holiday / vacation name"; tdName.appendChild(name);
+        const tdStart = document.createElement("td");
+        const start = document.createElement("input"); start.className = "input"; start.type = "date"; start.dataset.field = "start_date"; start.value = item.start_date || ""; tdStart.appendChild(start);
+        const tdEnd = document.createElement("td");
+        const end = document.createElement("input"); end.className = "input"; end.type = "date"; end.dataset.field = "end_date"; end.value = item.end_date || item.start_date || ""; tdEnd.appendChild(end);
+        const tdType = document.createElement("td");
+        const select = document.createElement("select"); select.className = "select"; select.dataset.field = "holiday_type";
+        categories.forEach(c => { const o = document.createElement("option"); o.value = c; o.textContent = c; if (c === (item.holiday_type || "Public Holiday")) o.selected = true; select.appendChild(o); }); tdType.appendChild(select);
+        const tdWorking = document.createElement("td");
+        const working = document.createElement("input"); working.type = "checkbox"; working.dataset.field = "is_working_day"; working.checked = Boolean(item.is_working_day); working.setAttribute("aria-label", "Special working day"); tdWorking.appendChild(working);
+        const tdNote = document.createElement("td");
+        const note = document.createElement("span"); note.className = "muted"; note.style.fontSize = "12px"; note.textContent = item.month_label || ""; tdNote.appendChild(note);
+        const tdRemove = document.createElement("td");
+        const remove = document.createElement("button"); remove.type = "button"; remove.className = "btn btn-danger btn-sm"; remove.textContent = "Remove"; remove.dataset.removeCalendarRow = ""; tdRemove.appendChild(remove);
+        [tdConf, tdName, tdStart, tdEnd, tdType, tdWorking, tdNote, tdRemove].forEach(td => tr.appendChild(td));
+        body.appendChild(tr);
+    }
+
+    function addActivityRow(item = {}) {
+        const tr = document.createElement("tr");
+        tr.setAttribute("data-activity-row", "");
+        const tdInc = document.createElement("td");
+        const inc = document.createElement("input"); inc.type = "checkbox"; inc.dataset.field = "included"; inc.checked = true; inc.setAttribute("aria-label", "Include academic activity"); tdInc.appendChild(inc);
+        const tdTitle = document.createElement("td");
+        const title = document.createElement("input"); title.className = "input"; title.dataset.field = "title"; title.maxLength = 160; title.required = true; title.value = item.title || ""; title.placeholder = "Academic activity"; tdTitle.appendChild(title);
+        const tdCat = document.createElement("td");
+        const sel = document.createElement("select"); sel.className = "select"; sel.dataset.field = "category";
+        activityCategories.forEach(c => { const o = document.createElement("option"); o.value = c; o.textContent = c; if (c === (item.category || "Academic Activity")) o.selected = true; sel.appendChild(o); }); tdCat.appendChild(sel);
+        const tdMonth = document.createElement("td");
+        const month = document.createElement("input"); month.className = "input"; month.dataset.field = "month_label"; month.value = item.month_label || ""; month.placeholder = "e.g. July 2025"; tdMonth.appendChild(month);
+        const tdStart = document.createElement("td");
+        const start = document.createElement("input"); start.className = "input"; start.type = "date"; start.dataset.field = "start_date"; start.value = item.start_date || ""; tdStart.appendChild(start);
+        const tdEnd = document.createElement("td");
+        const end = document.createElement("input"); end.className = "input"; end.type = "date"; end.dataset.field = "end_date"; end.value = item.end_date || ""; tdEnd.appendChild(end);
+        const tdRemove = document.createElement("td");
+        const remove = document.createElement("button"); remove.type = "button"; remove.className = "btn btn-danger btn-sm"; remove.textContent = "Remove"; remove.dataset.removeActivityRow = ""; tdRemove.appendChild(remove);
+        [tdInc, tdTitle, tdCat, tdMonth, tdStart, tdEnd, tdRemove].forEach(td => tr.appendChild(td));
+        actBody.appendChild(tr);
+    }
+
+    if (addBtn) addBtn.addEventListener("click", () => addHolidayRow({ confirmed: true }));
+    if (addActBtn) addActBtn.addEventListener("click", () => addActivityRow());
+    if (confirmExactBtn) {
+        confirmExactBtn.addEventListener("click", () => {
+            body.querySelectorAll("[data-calendar-row]").forEach(tr => {
+                const s = tr.querySelector('[data-field="start_date"]')?.value;
+                const e = tr.querySelector('[data-field="end_date"]')?.value;
+                if (s && e && e >= s) tr.querySelector('[data-field="confirmed"]').checked = true;
+            });
+        });
+    }
+    if (clearConfirmsBtn) {
+        clearConfirmsBtn.addEventListener("click", () => {
+            body.querySelectorAll('[data-field="confirmed"]').forEach(cb => { cb.checked = false; });
+        });
+    }
+    body.addEventListener("click", event => {
+        const button = event.target.closest("[data-remove-calendar-row]");
+        if (button) button.closest("tr").remove();
+    });
+    actBody.addEventListener("click", event => {
+        const button = event.target.closest("[data-remove-activity-row]");
+        if (button) button.closest("tr").remove();
+    });
+
+    applyBtn.addEventListener("click", async () => {
+        const holidayRows = Array.from(body.querySelectorAll("[data-calendar-row]")).map(tr => {
+            const value = field => tr.querySelector(`[data-field="${field}"]`);
+            return {
+                confirmed: value("confirmed").checked,
+                name: value("name").value.trim(),
+                start_date: value("start_date").value,
+                end_date: value("end_date").value,
+                holiday_type: value("holiday_type").value,
+                is_working_day: value("is_working_day").checked,
+                impact_action: "cancel_unstarted"
+            };
+        });
+        const confirmedHolidays = holidayRows.filter(r => r.confirmed);
+        if (confirmedHolidays.some(r => !r.name || !r.start_date || !r.end_date || r.end_date < r.start_date)) {
+            alert("Every confirmed holiday row must have a name and valid start/end dates.");
+            return;
+        }
+        const activityRows = Array.from(actBody.querySelectorAll("[data-activity-row]")).map(tr => {
+            const value = field => tr.querySelector(`[data-field="${field}"]`);
+            return {
+                included: value("included").checked,
+                title: value("title").value.trim(),
+                category: value("category").value,
+                month_label: value("month_label").value.trim(),
+                start_date: value("start_date").value,
+                end_date: value("end_date").value
+            };
+        }).filter(a => a.included);
+        if (activityRows.some(a => !a.title || (a.start_date && a.end_date && a.end_date < a.start_date))) {
+            alert("Check each included academic activity: title is required and end date must be on or after start date.");
+            return;
+        }
+        if (!confirmedHolidays.length && !activityRows.length) {
+            alert("Confirm at least one holiday or include at least one academic activity to save.");
+            return;
+        }
+        if (!confirm(`Save ${confirmedHolidays.length} confirmed holiday(s) and ${activityRows.length} academic activity item(s)? Unchecked holidays will NOT be applied.`)) return;
+
+        applyBtn.disabled = true;
+        const originalText = applyBtn.textContent;
+        applyBtn.textContent = "Saving…";
+        try {
+            const response = await fetch("{{ url_for('api_calendar_apply') }}", {
+                method: "POST",
+                headers: {"Content-Type": "application/json", "X-CSRFToken": csrf},
+                body: JSON.stringify({
+                    upload_id: Number(applyBtn.dataset.uploadId),
+                    academic_year: applyBtn.dataset.academicYear || "",
+                    holidays: holidayRows,
+                    academic_activities: activityRows
+                })
+            });
+            const result = await response.json();
+            if (!response.ok || !result.ok) throw new Error(result.error || "Could not save calendar.");
+            alert(`Saved ${result.holidays_count || 0} confirmed holiday(s) and ${result.activities_count || 0} academic activity item(s). ${result.cancelled_unstarted || 0} unstarted lecture(s) cancelled.`);
+            window.location.href = "{{ url_for('holidays') }}";
+        } catch (err) {
+            alert(err.message || "Could not save calendar.");
+            applyBtn.disabled = false;
+            applyBtn.textContent = originalText;
+        }
+    });
+})();
+</script>
+
+<!-- Calendar View -->
+<section class="card" style="margin-top: 18px;">
+    <div class="card-header">
+        <div>
+            <h2 class="card-title">Holiday &amp; Weekly-Off Calendar — {{ month_label }}</h2>
+            <p class="card-subtitle">Visual overview of off days and holidays</p>
+        </div>
+        <div class="toolbar-group">
+            {% set prev_m = cal_month - 1 if cal_month > 1 else 12 %}
+            {% set prev_y = cal_year if cal_month > 1 else cal_year - 1 %}
+            {% set next_m = cal_month + 1 if cal_month < 12 else 1 %}
+            {% set next_y = cal_year if cal_month < 12 else cal_year + 1 %}
+            <a href="{{ url_for('holidays', year=prev_y, month=prev_m) }}" class="btn btn-secondary btn-sm">&larr; Prev</a>
+            <a href="{{ url_for('holidays') }}" class="btn btn-secondary btn-sm">This Month</a>
+            <a href="{{ url_for('holidays', year=next_y, month=next_m) }}" class="btn btn-secondary btn-sm">Next &rarr;</a>
+        </div>
+    </div>
+    <div class="card-body">
+        <div class="cal-grid">
+            {% for d_name in day_names %}
+                <div class="cal-head">{{ d_name[:3] }}</div>
+            {% endfor %}
+            {% for week in cal_weeks %}
+                {% for cell in week %}
+                    <div class="cal-cell {{ 'cal-muted' if not cell.in_month else '' }} {{ 'cal-holiday' if cell.is_holiday else ('cal-off' if cell.is_weekly_off else '') }} {{ 'cal-today' if cell.date == today_str else '' }}">
+                        <div class="cal-day mono">{{ cell.day }}</div>
+                        {% if cell.is_holiday %}
+                            <div class="cal-tag cal-tag-hol" title="{{ cell.reason }}">{{ cell.reason }}</div>
+                        {% elif cell.is_weekly_off %}
+                            <div class="cal-tag cal-tag-off">Weekly Off</div>
+                        {% endif %}
+                    </div>
+                {% endfor %}
+            {% endfor %}
+        </div>
+    </div>
+</section>
+
+<!-- Holiday List -->
+<section class="card" style="margin-top: 18px;">
+    <div class="card-header">
+        <div>
+            <h2 class="card-title">Configured Holidays</h2>
+            <p class="card-subtitle">{{ holidays | length }} holiday entry(s)</p>
+        </div>
+    </div>
+    {% if holidays %}
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Holiday Name</th>
+                        <th>Category</th>
+                        <th>Dates</th>
+                        <th>Reason</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for h in holidays %}
+                        <tr>
+                            <td><strong>{{ h.name }}</strong></td>
+                            <td><span class="badge badge-neutral">{{ h.holiday_type }}</span></td>
+                            <td class="mono">
+                                {{ h.start_date }}{% if h.end_date != h.start_date %} to {{ h.end_date }}{% endif %}
+                            </td>
+                            <td class="muted">{{ h.reason or '—' }}</td>
+                            <td>
+                                <div class="toolbar-group" style="gap: 6px;">
+                                    <button
+                                        type="button"
+                                        class="btn btn-secondary btn-sm edit-holiday-btn"
+                                        data-holiday='{{ h | tojson | forceescape }}'
+                                    >
+                                        Edit
+                                    </button>
+                                    <form method="post" action="{{ url_for('delete_holiday_route', holiday_id=h.id) }}" data-confirm="Remove holiday '{{ h.name }}'? Historical attendance records will not be affected." style="display: inline;">
+                                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                        <button type="submit" class="btn btn-danger btn-sm">Remove</button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% else %}
+        <div class="empty-state">
+            <h3>No holidays configured yet</h3>
+            <p>Add public holidays, festival holidays, or college vacations using the form above.</p>
+        </div>
+    {% endif %}
+</section>
+
+<!-- Academic Activities List (Separate from Holidays) -->
+<section class="card" style="margin-top: 18px;" id="academicActivitiesListCard">
+    <div class="card-header">
+        <div>
+            <h2 class="card-title">Academic Activities Schedule</h2>
+            <p class="card-subtitle">{{ academic_activities | length }} academic activity item(s) · Tracked for planning without cancelling lectures</p>
+        </div>
+    </div>
+    {% if academic_activities %}
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Activity</th>
+                        <th>Category</th>
+                        <th>Month / Dates</th>
+                        <th>Academic Year</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for act in academic_activities %}
+                        <tr>
+                            <td><strong>{{ act.title }}</strong></td>
+                            <td><span class="badge badge-approved">{{ act.category }}</span></td>
+                            <td class="mono">
+                                {% if act.start_date %}
+                                    {{ act.start_date }}{% if act.end_date and act.end_date != act.start_date %} to {{ act.end_date }}{% endif %}
+                                {% else %}
+                                    {{ act.month_label or '—' }}
+                                {% endif %}
+                            </td>
+                            <td class="muted">{{ act.academic_year or '—' }}</td>
+                            <td>
+                                <form method="post" action="{{ url_for('delete_academic_activity_route', activity_id=act.id) }}" style="display: inline;">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <button type="submit" class="btn btn-danger btn-sm">Remove</button>
+                                </form>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% else %}
+        <div class="empty-state">
+            <h3>No academic activities recorded yet</h3>
+            <p>Upload an academic calendar above to extract and review syllabus, exam, workshop, and meeting schedules.</p>
+        </div>
+    {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,574 @@
+{% extends "base.html" %}
+
+{% block title %}Attendance History{% endblock %}
+{% block page_title %}Attendance History{% endblock %}
+{% block page_subtitle %}<p class="page-meta">Search, filter, inspect, and export lecture-wise attendance records in Asia/Kolkata (IST)</p>{% endblock %}
+
+{% block content %}
+<div
+    id="historyRoot"
+    data-today="{{ filters.today_str }}"
+    data-yesterday="{{ filters.yesterday_str }}"
+    data-week-start="{{ filters.week_start_str }}"
+    data-week-end="{{ filters.week_end_str }}"
+    data-month-start="{{ filters.month_start_str }}"
+    data-month-end="{{ filters.month_end_str }}"
+    data-initial-filters='{{ {
+        "period": filters.period,
+        "date": filters.date,
+        "date_from": filters.date_from,
+        "date_to": filters.date_to,
+        "status": filters.status,
+        "q": filters.q,
+        "subject": filters.subject,
+        "lecture_id": filters.lecture_id,
+        "sort": filters.sort,
+        "page": pagination.page,
+        "per_page": pagination.per_page
+    } | tojson | forceescape }}'
+>
+    <div id="historyValidationAlert" class="alert alert-error" role="alert" {% if not validation_error %}hidden{% endif %} style="margin-bottom: 16px;">
+        {{ validation_error or '' }}
+    </div>
+
+    <section class="card history-filter-card" aria-label="Attendance History Filters">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">Filter Attendance Records</h2>
+                <p class="card-subtitle" id="historyActiveRangeLabel">
+                    {% if filters.date_from and filters.date_to and filters.date_from == filters.date_to %}
+                        Showing single day: <strong class="mono">{{ filters.date_from }}</strong> (IST)
+                    {% elif filters.date_from or filters.date_to %}
+                        Showing range: <strong class="mono">{{ filters.date_from or 'Start' }}</strong> to <strong class="mono">{{ filters.date_to or 'Latest' }}</strong> (IST)
+                    {% else %}
+                        Select a date or range to view records
+                    {% endif %}
+                </p>
+            </div>
+            <div class="toolbar-group">
+                <a
+                    id="historyExportCsvBtn"
+                    href="{{ url_for('export_history_csv', **export_params) if export_params else url_for('export_history_csv') }}"
+                    class="btn btn-teal btn-sm"
+                >
+                    Export CSV
+                </a>
+                <a
+                    id="historyExportPdfBtn"
+                    href="{{ url_for('export_history_pdf', **export_params) if export_params else url_for('export_history_pdf') }}"
+                    class="btn btn-primary btn-sm"
+                >
+                    Export PDF
+                </a>
+            </div>
+        </div>
+
+        <div class="history-quick-bar">
+            <span class="history-quick-label">Quick Filters:</span>
+            <div class="history-quick-chips" role="group" aria-label="Quick date presets">
+                <button
+                    type="button"
+                    class="quick-chip {{ 'active' if filters.period == 'day' and filters.date == filters.today_str else '' }}"
+                    data-quick-preset="today"
+                >
+                    Today
+                </button>
+                <button
+                    type="button"
+                    class="quick-chip {{ 'active' if filters.period == 'day' and filters.date == filters.yesterday_str else '' }}"
+                    data-quick-preset="yesterday"
+                >
+                    Yesterday
+                </button>
+                <button
+                    type="button"
+                    class="quick-chip {{ 'active' if filters.period == 'week' and filters.date_from == filters.week_start_str else '' }}"
+                    data-quick-preset="week"
+                >
+                    This Week
+                </button>
+                <button
+                    type="button"
+                    class="quick-chip {{ 'active' if filters.period == 'month' and filters.date_from == filters.month_start_str else '' }}"
+                    data-quick-preset="month"
+                >
+                    This Month
+                </button>
+            </div>
+        </div>
+
+        <form method="get" action="{{ url_for('history') }}" id="historyFilterForm" class="history-filter-form">
+            <div class="history-filter-grid">
+                <div class="form-group">
+                    <label class="form-label" for="histPeriod">Period</label>
+                    <select id="histPeriod" name="period" class="select">
+                        <option value="day" {% if filters.period == 'day' %}selected{% endif %}>Single Day</option>
+                        <option value="week" {% if filters.period == 'week' %}selected{% endif %}>Week</option>
+                        <option value="month" {% if filters.period == 'month' %}selected{% endif %}>Month</option>
+                        <option value="custom" {% if filters.period == 'custom' %}selected{% endif %}>Custom Range</option>
+                    </select>
+                </div>
+
+                <div class="form-group" id="histSingleDateGroup" {% if filters.period == 'custom' %}hidden{% endif %}>
+                    <label class="form-label" for="histDate">Date</label>
+                    <input
+                        id="histDate"
+                        type="date"
+                        name="date"
+                        class="input"
+                        value="{{ filters.date }}"
+                    >
+                </div>
+
+                <div class="form-group" id="histFromDateGroup" {% if filters.period != 'custom' %}hidden{% endif %}>
+                    <label class="form-label" for="histDateFrom">From Date</label>
+                    <input
+                        id="histDateFrom"
+                        type="date"
+                        name="date_from"
+                        class="input"
+                        value="{{ filters.date_from }}"
+                    >
+                </div>
+
+                <div class="form-group" id="histToDateGroup" {% if filters.period != 'custom' %}hidden{% endif %}>
+                    <label class="form-label" for="histDateTo">To Date</label>
+                    <input
+                        id="histDateTo"
+                        type="date"
+                        name="date_to"
+                        class="input"
+                        value="{{ filters.date_to }}"
+                    >
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="histStatus">Attendance Status</label>
+                    <select id="histStatus" name="status" class="select">
+                        <option value="all" {% if filters.status in ('all', '') %}selected{% endif %}>All Statuses</option>
+                        <option value="Present" {% if filters.status == 'Present' %}selected{% endif %}>Present</option>
+                        <option value="Late" {% if filters.status == 'Late' %}selected{% endif %}>Late</option>
+                        <option value="Approved" {% if filters.status == 'Approved' %}selected{% endif %}>Approved</option>
+                        <option value="Absent" {% if filters.status == 'Absent' %}selected{% endif %}>Absent</option>
+                        <option value="Pending" {% if filters.status == 'Pending' %}selected{% endif %}>Pending</option>
+                        <option value="Needs Review" {% if filters.status == 'Needs Review' %}selected{% endif %}>Review Required</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="histStudent">Student</label>
+                    <select id="histStudent" name="student_id" class="select">
+                        <option value="">All Students</option>
+                        {% for stu in students_list %}
+                            <option value="{{ stu.id }}" {% if filters.student_id == stu.id %}selected{% endif %}>
+                                {{ stu.student_name }}{% if stu.roll_number %} (Roll {{ stu.roll_number }}){% endif %}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="histClass">Class</label>
+                    <select id="histClass" name="class_name" class="select">
+                        <option value="">All Classes</option>
+                        {% for cls, div in class_divisions %}
+                            <option value="{{ cls }}" {% if filters.class_name == cls %}selected{% endif %}>{{ cls }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="histDivision">Division</label>
+                    <select id="histDivision" name="division" class="select">
+                        <option value="">All Divisions</option>
+                        {% for cls, div in class_divisions %}
+                            <option value="{{ div }}" {% if filters.division == div %}selected{% endif %}>{{ div }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="histSearch">Student Name or Roll No.</label>
+                    <input
+                        id="histSearch"
+                        type="text"
+                        name="q"
+                        class="input"
+                        value="{{ filters.q }}"
+                        placeholder="Search student or roll no..."
+                    >
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="histSubject">Subject</label>
+                    <select id="histSubject" name="subject" class="select">
+                        <option value="">All Subjects</option>
+                        {% for sub in subjects_list %}
+                            <option value="{{ sub }}" {% if filters.subject == sub %}selected{% endif %}>{{ sub }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="histLecture">Lecture</label>
+                    <select id="histLecture" name="lecture_id" class="select">
+                        <option value="">All Lectures</option>
+                        {% for lec in lectures %}
+                            <option value="{{ lec.id }}" {% if filters.lecture_id == lec.id %}selected{% endif %}>
+                                {{ lec.lecture_date }} · {{ lec.start_time|time12 }}–{{ lec.end_time|time12 }} · {{ lec.subject }} ({{ lec.class_name }} {{ lec.division }})
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="histSort">Sort Order</label>
+                    <select id="histSort" name="sort" class="select">
+                        <option value="date_desc" {% if filters.sort == 'date_desc' %}selected{% endif %}>Newest Date First</option>
+                        <option value="date_asc" {% if filters.sort == 'date_asc' %}selected{% endif %}>Oldest Date First</option>
+                        <option value="student_asc" {% if filters.sort == 'student_asc' %}selected{% endif %}>Student Name (A–Z)</option>
+                        <option value="student_desc" {% if filters.sort == 'student_desc' %}selected{% endif %}>Student Name (Z–A)</option>
+                        <option value="subject" {% if filters.sort == 'subject' %}selected{% endif %}>Subject (A–Z)</option>
+                        <option value="status" {% if filters.sort == 'status' %}selected{% endif %}>Attendance Status</option>
+                        <option value="entry_time_asc" {% if filters.sort == 'entry_time_asc' %}selected{% endif %}>Entry Time (Earliest)</option>
+                        <option value="entry_time_desc" {% if filters.sort == 'entry_time_desc' %}selected{% endif %}>Entry Time (Latest)</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="histPerPage">Rows Per Page</label>
+                    <select id="histPerPage" name="per_page" class="select">
+                        {% for pp in [10, 25, 50, 100] %}
+                            <option value="{{ pp }}" {% if filters.per_page == pp %}selected{% endif %}>{{ pp }} per page</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+
+            <div class="history-filter-actions">
+                <div class="history-loading-inline" id="historyLoadingIndicator" hidden aria-live="polite">
+                    <span class="history-spinner" aria-hidden="true"></span>
+                    <span>Loading matching attendance records...</span>
+                </div>
+                <div class="toolbar-group" style="margin-left: auto;">
+                    <a href="{{ url_for('history') }}" id="historyResetBtn" class="btn btn-secondary">Reset Filters</a>
+                    <button type="submit" id="historyApplyBtn" class="btn btn-primary">Apply Filters</button>
+                </div>
+            </div>
+        </form>
+    </section>
+
+    <section class="summary-grid history-summary-grid" aria-label="Filtered Attendance Summary">
+        <div class="summary-card">
+            <div class="summary-label">Registered Students</div>
+            <div class="summary-value" id="histSumRegistered">{{ summary.registered_students if summary.registered_students is defined else summary.unique_students }}</div>
+            <div class="summary-subhint" id="histSumScope">
+                {{ summary.unique_students_accounted if summary.unique_students_accounted is defined else summary.unique_students }} unique student(s) accounted for
+            </div>
+        </div>
+
+        <div class="summary-card">
+            <div class="summary-label">Lectures Conducted</div>
+            <div class="summary-value" id="histSumLectures">{{ summary.lectures_conducted if summary.lectures_conducted is defined else summary.unique_lectures }}</div>
+            <div class="summary-subhint">
+                <span id="histSumTotal">{{ summary.total }}</span> lecture-attendance row(s)
+            </div>
+        </div>
+
+        <div class="summary-card">
+            <div class="summary-label">Attended (Present / Late / Approved)</div>
+            <div class="summary-value teal" id="histSumAttended">{{ summary.attended }}</div>
+            <div class="summary-subhint" id="histSumAttendedDetail">
+                {{ summary.present }} on time · {{ summary.late }} late · {{ summary.approved }} approved
+            </div>
+        </div>
+
+        <div class="summary-card">
+            <div class="summary-label">Confirmed Absent</div>
+            <div class="summary-value red" id="histSumAbsent">{{ summary.absent }}</div>
+            <div class="summary-subhint" id="histSumRate">
+                {% if summary.attendance_rate is not none %}
+                    Finalized rate: {{ summary.attendance_rate }}%
+                {% else %}
+                    Finalized absences only
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="summary-card">
+            <div class="summary-label">Pending / Review</div>
+            <div class="summary-value amber" id="histSumReview">{{ summary.needs_review }}</div>
+            <div class="summary-subhint" id="histSumPendingDetail">
+                <span id="histSumPending">{{ summary.pending }}</span> pending · {{ summary.needs_review }} review required
+            </div>
+        </div>
+    </section>
+
+    {% if summary.lectures_conducted is defined and summary.lectures_conducted > 1 and summary.registered_students is defined and summary.total > summary.registered_students %}
+    <div class="alert alert-info" style="margin-bottom: 14px; font-size: 13px;">
+        <strong>Note:</strong> Across <strong>{{ summary.lectures_conducted }} lectures</strong>, total student-lecture attendance rows ({{ summary.total }}) exceed the number of registered students ({{ summary.registered_students }}). Each student is counted <strong>once per lecture</strong> below.
+    </div>
+    {% endif %}
+
+    {% if student_wise and student_wise.rows %}
+    <section class="card" id="studentWiseSummaryCard" style="margin-bottom: 18px;" aria-label="Student-Wise Attendance Summary">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">Student-Wise Attendance Summary</h2>
+                <p class="card-subtitle">
+                    Showing <strong>{{ student_wise.rows|length }}</strong> registered student(s) (1 row per student, deduplicated per lecture)
+                </p>
+            </div>
+            {% if filters.student_id %}
+                <a href="{{ url_for('history', period=filters.period, date=filters.date, date_from=filters.date_from, date_to=filters.date_to, status=filters.status, subject=filters.subject, class_name=filters.class_name, division=filters.division) }}" class="btn btn-secondary btn-sm">Show All Students</a>
+            {% endif %}
+        </div>
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Student Name</th>
+                        <th>Roll No.</th>
+                        <th>Class / Div</th>
+                        <th>Eligible Lectures</th>
+                        <th>Present</th>
+                        <th>Late</th>
+                        <th>Approved</th>
+                        <th>Absent</th>
+                        <th>Attendance %</th>
+                        <th style="text-align: right;">Details</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for stu in student_wise.rows %}
+                        <tr>
+                            <td><strong>{{ stu.student_name }}</strong></td>
+                            <td class="{{ 'mono' if stu.roll_number else 'muted' }}">{{ stu.roll_number or '—' }}</td>
+                            <td>{{ stu.class_name }} ({{ stu.division }})</td>
+                            <td class="mono">{{ stu.eligible_lectures }}</td>
+                            <td class="mono" style="color: var(--teal);">{{ stu.present }}</td>
+                            <td class="mono" style="color: #b45309;">{{ stu.late }}</td>
+                            <td class="mono">{{ stu.approved }}</td>
+                            <td class="mono" style="color: #b91c1c;">{{ stu.absent }}</td>
+                            <td>
+                                {% if stu.percentage is not none %}
+                                    <span class="badge {{ 'badge-absent' if stu.attendance_status == 'Low attendance' else ('badge-late' if stu.attendance_status == 'At threshold' else 'badge-present') }}">{{ stu.percentage }}%</span>
+                                {% else %}
+                                    <span class="badge badge-neutral">No lectures</span>
+                                {% endif %}
+                            </td>
+                            <td style="text-align: right;">
+                                <a href="{{ url_for('history', period=filters.period, date=filters.date, date_from=filters.date_from, date_to=filters.date_to, status=filters.status, subject=filters.subject, class_name=filters.class_name, division=filters.division, student_id=stu.student_id) }}" class="btn btn-secondary btn-sm">View Lectures</a>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+    {% endif %}
+
+    <div id="historyResultsContainer">
+        {% if grouped_days %}
+            <div class="history-results-bar">
+                <span class="muted">
+                    Showing <strong class="mono">{{ pagination.start_index }}–{{ pagination.end_index }}</strong> of
+                    <strong class="mono">{{ pagination.total_records }}</strong> matching record(s) across
+                    <strong class="mono">{{ summary.unique_dates }}</strong> day(s)
+                </span>
+                <span class="muted">Click any record's <strong>Details</strong> button to inspect the full lecture or student timeline.</span>
+            </div>
+
+            <div class="history-groups-stack">
+                {% for grp in grouped_days %}
+                    <section class="card history-date-group" aria-label="Attendance for {{ grp.date }}">
+                        <div class="history-date-header">
+                            <div class="history-date-title-row">
+                                <h3 class="history-date-title">{{ grp.display_date }}</h3>
+                                <span class="mono muted" style="font-size: 12px;">{{ grp.date }}</span>
+                                {% if grp.is_today %}
+                                    <span class="badge badge-approved">Today</span>
+                                {% endif %}
+                                {% if grp.is_holiday %}
+                                    <span class="badge badge-late">Holiday: {{ grp.off_reason }}</span>
+                                {% elif grp.is_weekly_off %}
+                                    <span class="badge badge-neutral">Weekly Off ({{ grp.off_reason }})</span>
+                                {% endif %}
+                            </div>
+                            <div class="history-date-pills">
+                                <span class="history-mini-stat">Records: <strong>{{ grp.summary.total }}</strong></span>
+                                <span class="history-mini-stat teal">Attended: <strong>{{ grp.summary.attended }}</strong></span>
+                                <span class="history-mini-stat red">Absent: <strong>{{ grp.summary.absent }}</strong></span>
+                                {% if grp.summary.pending > 0 %}
+                                    <span class="history-mini-stat">Pending: <strong>{{ grp.summary.pending }}</strong></span>
+                                {% endif %}
+                                {% if grp.summary.needs_review > 0 %}
+                                    <span class="history-mini-stat amber">Review: <strong>{{ grp.summary.needs_review }}</strong></span>
+                                {% endif %}
+                            </div>
+                        </div>
+
+                        <div class="table-wrap">
+                            <table class="table history-table">
+                                <thead>
+                                    <tr>
+                                        <th>Student</th>
+                                        <th>Subject &amp; Lecture Timing</th>
+                                        <th>Entry / Last Seen</th>
+                                        <th>Status &amp; Source</th>
+                                        <th style="text-align: right;">Details</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {% for row in grp.records %}
+                                        <tr>
+                                            <td>
+                                                <div class="history-student-cell">
+                                                    <strong>{{ row.student_name }}</strong>
+                                                    <span class="history-roll-chip {{ 'mono' if row.roll_number else 'muted' }}">
+                                                        {{ ('Roll ' ~ row.roll_number) if row.roll_number else 'No Roll No.' }}
+                                                    </span>
+                                                </div>
+                                            </td>
+                                            <td>
+                                                <div class="history-lecture-cell">
+                                                    <div class="history-subject-line">
+                                                        <strong>{{ row.subject }}</strong>
+                                                        {% if row.is_extra %}
+                                                            <span class="badge badge-approved" style="font-size: 11px; padding: 1px 7px;">Extra</span>
+                                                        {% endif %}
+                                                        <span class="badge {{ 'badge-present' if row.lecture_status == 'Completed' else ('badge-approved' if row.lecture_status == 'Running' else ('badge-late' if row.lecture_status in ('Missed', 'Failed') else 'badge-neutral')) }}" style="font-size: 11px; padding: 1px 7px;">
+                                                            {{ 'No Camera Record' if row.lecture_status in ('Missed', 'Failed') else row.lecture_status }}
+                                                        </span>
+                                                    </div>
+                                                    <div class="muted" style="font-size: 12px;">
+                                                        <span class="mono">{{ row.start_time|time12 }}–{{ row.end_time|time12 }}</span> ·
+                                                        {{ row.class_name }} ({{ row.division }}) · {{ row.lecture_type }}
+                                                    </div>
+                                                </div>
+                                            </td>
+                                            <td>
+                                                <div class="history-time-cell">
+                                                    <span class="{{ 'mono' if row.entry_time else 'muted' }}">
+                                                        In: {{ (row.entry_time|time12) or '—' }}
+                                                    </span>
+                                                    <span class="{{ 'mono' if row.last_seen_time else 'muted' }}" style="font-size: 12px;">
+                                                        Last: {{ (row.last_seen_time|time12) or '—' }}
+                                                    </span>
+                                                </div>
+                                            </td>
+                                            <td>
+                                                <div class="history-status-cell">
+                                                    {% if row.status == 'Present' %}
+                                                        <span class="badge badge-present">Present</span>
+                                                    {% elif row.status == 'Late' %}
+                                                        <span class="badge badge-late">Late</span>
+                                                    {% elif row.status == 'Approved' %}
+                                                        <span class="badge badge-approved">Approved</span>
+                                                    {% elif row.status == 'Absent' %}
+                                                        <span class="badge badge-absent">Absent</span>
+                                                    {% elif row.status == 'Needs Review' %}
+                                                        <span class="badge badge-review">Review Required</span>
+                                                    {% elif row.status == 'Pending' %}
+                                                        <span class="badge badge-neutral">Pending</span>
+                                                    {% else %}
+                                                        <span class="badge badge-neutral">{{ row.status }}</span>
+                                                    {% endif %}
+                                                    <span class="muted" style="font-size: 11px;">
+                                                        {{ row.source }}{% if row.review_note %} · Note recorded{% endif %}
+                                                    </span>
+                                                </div>
+                                            </td>
+                                            <td style="text-align: right; white-space: nowrap;">
+                                                <button
+                                                    type="button"
+                                                    class="btn btn-secondary btn-sm history-detail-btn"
+                                                    data-record='{{ row | tojson | forceescape }}'
+                                                >
+                                                    Details
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                    </section>
+                {% endfor %}
+            </div>
+
+            {% if pagination.total_pages > 1 %}
+                <nav class="history-pagination" aria-label="Attendance history pagination">
+                    <div class="muted" style="font-size: 13px;">
+                        Page <strong class="mono">{{ pagination.page }}</strong> of <strong class="mono">{{ pagination.total_pages }}</strong>
+                    </div>
+                    <div class="toolbar-group">
+                        {% if pagination.has_prev %}
+                            <a
+                                href="{{ url_for('history', page=pagination.page - 1, per_page=pagination.per_page, **export_params) }}"
+                                class="btn btn-secondary btn-sm history-page-link"
+                                data-page="{{ pagination.page - 1 }}"
+                            >
+                                &larr; Previous
+                            </a>
+                        {% else %}
+                            <button type="button" class="btn btn-secondary btn-sm" disabled>&larr; Previous</button>
+                        {% endif %}
+
+                        {% if pagination.has_next %}
+                            <a
+                                href="{{ url_for('history', page=pagination.page + 1, per_page=pagination.per_page, **export_params) }}"
+                                class="btn btn-secondary btn-sm history-page-link"
+                                data-page="{{ pagination.page + 1 }}"
+                            >
+                                Next &rarr;
+                            </a>
+                        {% else %}
+                            <button type="button" class="btn btn-secondary btn-sm" disabled>Next &rarr;</button>
+                        {% endif %}
+                    </div>
+                </nav>
+            {% endif %}
+        {% else %}
+            <section class="card">
+                <div class="empty-state">
+                    <h3>No attendance history matched your filters</h3>
+                    <p>
+                        {% if lectures %}
+                            No records were found for
+                            {% if filters.date_from == filters.date_to and filters.date_from %}
+                                <strong>{{ filters.date_from }}</strong>
+                            {% else %}
+                                <strong>{{ filters.date_from or 'start' }} to {{ filters.date_to or 'latest' }}</strong>
+                            {% endif %}
+                            {% if filters.status and filters.status != 'all' %}with status <strong>{{ filters.status }}</strong>{% endif %}.
+                            Try expanding the period to This Week or This Month, or clearing the search and status filters.
+                        {% else %}
+                            No lectures have been scheduled yet. Create or generate lectures on the Lectures or Timetable page to begin recording attendance history.
+                        {% endif %}
+                    </p>
+                    <div class="toolbar-group" style="justify-content: center;">
+                        <a href="{{ url_for('history') }}" class="btn btn-secondary btn-sm">Reset Filters</a>
+                        <a href="{{ url_for('history', period='week', date=filters.today_str) }}" class="btn btn-teal btn-sm">View This Week</a>
+                        <a href="{{ url_for('history', period='month', date=filters.today_str) }}" class="btn btn-primary btn-sm">View This Month</a>
+                    </div>
+                </div>
+            </section>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Lecture & Student Attendance Detail Modal -->
+<div class="modal-backdrop" id="historyDetailModal" hidden role="dialog" aria-modal="true" aria-labelledby="historyDetailTitle">
+    <div class="modal-dialog">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title" id="historyDetailTitle">Attendance Record Details</h2>
+                <p class="card-subtitle" id="historyDetailSubtitle"></p>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="closeHistoryDetailBtn">Close</button>
+        </div>
+        <div class="card-body modal-body-scroll" id="historyDetailBody"></div>
+    </div>
+</div>
+{% endblock %}

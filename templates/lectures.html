@@ -1,0 +1,481 @@
+{% extends "base.html" %}
+
+{% block title %}Lectures{% endblock %}
+{% block page_title %}Lectures{% endblock %}
+
+{% block content %}
+<section class="card collapsible-panel" id="lectureFormPanel" {% if not open_panel %}hidden{% endif %}>
+    <div class="card-header">
+        <div>
+            <h2 class="card-title">Add Extra Lecture / Schedule Session</h2>
+            <p class="card-subtitle">Schedule an extra lecture independently of the recurring semester timetable, or add a custom slot</p>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" id="closeLectureFormBtn">Cancel</button>
+    </div>
+
+    <div class="card-body">
+        <div class="mode-tabs" role="tablist" aria-label="Lecture creation mode">
+            <button
+                type="button"
+                class="mode-tab {{ 'active' if active_tab == 'extra' else '' }}"
+                data-lecture-tab="extra"
+                role="tab"
+                aria-selected="{{ 'true' if active_tab == 'extra' else 'false' }}"
+            >
+                Add Extra Lecture
+            </button>
+            <button
+                type="button"
+                class="mode-tab {{ 'active' if active_tab == 'single' else '' }}"
+                data-lecture-tab="single"
+                role="tab"
+                aria-selected="{{ 'true' if active_tab == 'single' else 'false' }}"
+            >
+                Single Lecture
+            </button>
+            <button
+                type="button"
+                class="mode-tab {{ 'active' if active_tab == 'timetable' else '' }}"
+                data-lecture-tab="timetable"
+                role="tab"
+                aria-selected="{{ 'true' if active_tab == 'timetable' else 'false' }}"
+            >
+                Generate Slots
+            </button>
+        </div>
+
+        <form
+            method="post"
+            action="{{ url_for('lectures') }}"
+            id="extraLectureForm"
+            {% if active_tab != 'extra' %}hidden{% endif %}
+        >
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="add_extra_lecture">
+
+            {% if extra_conflicts %}
+            <div class="alert alert-warning" style="margin-bottom: 12px;">
+                <strong>Schedule conflict detected — no existing lecture was overwritten:</strong>
+                <ul style="margin: 6px 0 0 18px;">
+                    {% for c in extra_conflicts %}
+                        <li>{{ c.subject }} ({{ c.start_time|time12 }}–{{ c.end_time|time12 }}, {{ 'Recurring Semester Timetable' if c.source == 'semester_timetable' else 'Scheduled Lecture' }})</li>
+                    {% endfor %}
+                </ul>
+                <div style="margin-top: 4px;">Please select a different time window or update/remove the conflicting lecture first.</div>
+            </div>
+            {% endif %}
+
+            <div class="form-grid">
+                <div class="form-group">
+                    <label class="form-label" for="extSubject">Subject</label>
+                    <input class="input" type="text" id="extSubject" name="subject" placeholder="e.g. Machine Learning / Revision" required>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="extDate">Date</label>
+                    <input class="input" type="date" id="extDate" name="lecture_date" value="{{ today_str }}" required>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="extStart">Start Time</label>
+                    <input class="input" type="time" id="extStart" name="start_time" value="15:00" required>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="extEnd">End Time</label>
+                    <input class="input" type="time" id="extEnd" name="end_time" value="16:00" required>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="extClass">Class</label>
+                    <input class="input" type="text" id="extClass" name="class_name" value="{{ active_semester.class_name if active_semester else current_teacher.class_name }}" list="classDivisionClasses" required>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="extDivision">Division</label>
+                    <input class="input" type="text" id="extDivision" name="division" value="{{ active_semester.division if active_semester else current_teacher.division }}" list="classDivisionDivs" required>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="extTeacher">Teacher</label>
+                    <input class="input" type="text" id="extTeacher" name="assigned_teacher" value="{{ current_teacher.full_name }}" placeholder="Instructor name">
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="extType">Session Type</label>
+                    <select class="select" id="extType" name="lecture_type">
+                        <option value="Theory">Theory</option>
+                        <option value="Practical">Practical</option>
+                    </select>
+                </div>
+
+                <div class="form-group full">
+                    <label class="form-label" for="extNotes">Optional Notes</label>
+                    <input class="input" type="text" id="extNotes" name="notes" placeholder="e.g. Remedial / Guest topic / Extra practical">
+                </div>
+            </div>
+
+            <div class="toolbar-group" style="margin-top: 14px; justify-content: flex-end;">
+                <button type="button" class="btn btn-secondary" data-close-lecture-form>Cancel</button>
+                <button type="submit" class="btn btn-teal">Save Extra Lecture</button>
+            </div>
+        </form>
+
+        <form
+            method="post"
+            action="{{ url_for('lectures') }}"
+            id="timetableGenerateForm"
+            {% if active_tab != 'timetable' %}hidden{% endif %}
+        >
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="generate_timetable">
+
+            <div class="form-grid">
+                <div class="form-group">
+                    <label class="form-label" for="ttClass">Class</label>
+                    <input class="input" type="text" id="ttClass" name="class_name" value="{{ current_teacher.class_name }}" list="classDivisionClasses" required>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="ttDivision">Division</label>
+                    <input class="input" type="text" id="ttDivision" name="division" value="{{ current_teacher.division }}" list="classDivisionDivs" required>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="ttDate">Date</label>
+                    <input class="input" type="date" id="ttDate" name="schedule_date" value="{{ today_str }}" required>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="ttScheduleType">Schedule Type</label>
+                    <select class="select" id="ttScheduleType" name="schedule_type">
+                        <option value="Theory">Theory (12:00 PM – 03:00 PM · 3 × 1 hr)</option>
+                        <option value="Practical">Practical (08:00 AM – 12:00 PM)</option>
+                        <option value="Full Day">Full Day (08:00 AM – 03:00 PM)</option>
+                    </select>
+                </div>
+
+                <div class="form-group full">
+                    <label class="form-label" for="ttSubject">Default Subject</label>
+                    <input class="input" type="text" id="ttSubject" name="subject" value="{{ current_teacher.subject }}" required>
+                    <span class="form-hint">Applied to generated slots unless overridden below.</span>
+                </div>
+
+                <div class="form-group" id="practicalOptionsGroup" hidden>
+                    <label class="form-label" for="ttPracticalDuration">Practical Slot Duration</label>
+                    <select class="select" id="ttPracticalDuration" name="practical_duration">
+                        <option value="60">1 hour slots (default)</option>
+                        <option value="120">2 hour blocks</option>
+                        <option value="180">3 hour block</option>
+                        <option value="240">4 hour single block</option>
+                    </select>
+                </div>
+
+                <div class="form-group" id="practicalWindowGroup" hidden>
+                    <label class="form-label">Practical Window</label>
+                    <div class="toolbar-group">
+                        <input class="input" type="time" name="practical_start" value="08:00" min="08:00" max="12:00" aria-label="Practical start">
+                        <span class="muted">to</span>
+                        <input class="input" type="time" name="practical_end" value="12:00" min="08:00" max="12:00" aria-label="Practical end">
+                    </div>
+                </div>
+            </div>
+
+            <details class="slot-overrides">
+                <summary>Optional: Customize subject per slot</summary>
+                <div class="form-grid" style="margin-top: 10px;">
+                    <div class="form-group">
+                        <label class="form-label" for="slotL1">Lecture 1 (12:00 PM–01:00 PM)</label>
+                        <input class="input" type="text" id="slotL1" name="slot_subject_l1" placeholder="Default subject">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="slotL2">Lecture 2 (01:00 PM–02:00 PM)</label>
+                        <input class="input" type="text" id="slotL2" name="slot_subject_l2" placeholder="Default subject">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="slotL3">Lecture 3 (02:00 PM–03:00 PM)</label>
+                        <input class="input" type="text" id="slotL3" name="slot_subject_l3" placeholder="Default subject">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="slotP1">Practical 1 (08:00 AM+)</label>
+                        <input class="input" type="text" id="slotP1" name="slot_subject_p1" placeholder="Default subject">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="slotP2">Practical 2</label>
+                        <input class="input" type="text" id="slotP2" name="slot_subject_p2" placeholder="Default subject">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="slotP3">Practical 3</label>
+                        <input class="input" type="text" id="slotP3" name="slot_subject_p3" placeholder="Default subject">
+                    </div>
+                </div>
+            </details>
+
+            <div class="toolbar-group" style="margin-top: 14px; justify-content: flex-end;">
+                <button type="button" class="btn btn-secondary" data-close-lecture-form>Cancel</button>
+                <button type="submit" class="btn btn-primary">Generate Lecture Slots</button>
+            </div>
+        </form>
+
+        <form
+            method="post"
+            action="{{ url_for('lectures') }}"
+            id="singleLectureForm"
+            {% if active_tab != 'single' %}hidden{% endif %}
+        >
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="create_lecture">
+
+            <div class="form-grid">
+                <div class="form-group">
+                    <label class="form-label" for="lecClass">Class</label>
+                    <input class="input" type="text" id="lecClass" name="class_name" value="{{ current_teacher.class_name }}" list="classDivisionClasses" required>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="lecDivision">Division</label>
+                    <input class="input" type="text" id="lecDivision" name="division" value="{{ current_teacher.division }}" list="classDivisionDivs" required>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="lecSubject">Subject</label>
+                    <input class="input" type="text" id="lecSubject" name="subject" value="{{ current_teacher.subject }}" required>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="lecType">Session Type</label>
+                    <select class="select" id="lecType" name="lecture_type">
+                        <option value="Theory">Theory</option>
+                        <option value="Practical">Practical</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="lecDate">Date</label>
+                    <input class="input" type="date" id="lecDate" name="lecture_date" value="{{ today_str }}" required>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="lecSlotLabel">Slot Label (optional)</label>
+                    <input class="input" type="text" id="lecSlotLabel" name="slot_label" placeholder="e.g. Lecture 1 or Practical Lab">
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="lecStart">Start Time</label>
+                    <input class="input" type="time" id="lecStart" name="start_time" value="12:00" required>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="lecEnd">End Time</label>
+                    <input class="input" type="time" id="lecEnd" name="end_time" value="13:00" required>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="lecSession">Session Name (optional)</label>
+                    <input class="input" type="text" id="lecSession" name="session_name" placeholder="Auto-generated if blank">
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="lecNotes">Notes (optional)</label>
+                    <input class="input" type="text" id="lecNotes" name="notes" placeholder="Topic covered">
+                </div>
+            </div>
+
+            <div class="toolbar-group" style="margin-top: 14px; justify-content: flex-end;">
+                <button type="button" class="btn btn-secondary" data-close-lecture-form>Cancel</button>
+                <button type="submit" class="btn btn-primary">Create Lecture</button>
+            </div>
+        </form>
+
+        <datalist id="classDivisionClasses">
+            {% for cls, div in class_divisions %}
+                <option value="{{ cls }}"></option>
+            {% endfor %}
+        </datalist>
+        <datalist id="classDivisionDivs">
+            {% for cls, div in class_divisions %}
+                <option value="{{ div }}"></option>
+            {% endfor %}
+        </datalist>
+    </div>
+</section>
+
+<section class="card">
+    <div class="card-header">
+        <div>
+            <h2 class="card-title">Scheduled Lectures</h2>
+            <p class="card-subtitle">
+                {{ lectures|length }} lecture slot(s)
+                {% if period_nav and period_nav.label %} · <strong>{{ period_nav.label }}</strong>{% endif %}
+                {% if filters.day_name %} · {{ filters.day_name }}{% endif %}
+                · Regular lectures follow your active <a href="{{ url_for('timetable') }}">Semester Timetable</a>
+            </p>
+        </div>
+        <div class="toolbar-group">
+            <div class="mode-tabs" role="tablist" aria-label="Lecture view mode" style="margin: 0;">
+                <a href="{{ url_for('lectures', view='all', day_of_week=filters.day_of_week, class_name=filters.class_name, division=filters.division, lecture_type=filters.lecture_type) }}" class="mode-tab {{ 'active' if filters.view == 'all' else '' }}" role="tab" aria-selected="{{ 'true' if filters.view == 'all' else 'false' }}">All</a>
+                <a href="{{ url_for('lectures', view='week', anchor_date=filters.anchor_date, day_of_week=filters.day_of_week, class_name=filters.class_name, division=filters.division, lecture_type=filters.lecture_type) }}" class="mode-tab {{ 'active' if filters.view == 'week' else '' }}" role="tab" aria-selected="{{ 'true' if filters.view == 'week' else 'false' }}">Weekly</a>
+                <a href="{{ url_for('lectures', view='month', anchor_date=filters.anchor_date, day_of_week=filters.day_of_week, class_name=filters.class_name, division=filters.division, lecture_type=filters.lecture_type) }}" class="mode-tab {{ 'active' if filters.view == 'month' else '' }}" role="tab" aria-selected="{{ 'true' if filters.view == 'month' else 'false' }}">Monthly</a>
+            </div>
+            <button
+                type="button"
+                class="btn btn-primary btn-sm"
+                id="openLectureFormBtn"
+                aria-expanded="{{ 'true' if open_panel else 'false' }}"
+            >
+                + Add Extra Lecture
+            </button>
+        </div>
+    </div>
+
+    {% if period_nav and period_nav.view in ('week', 'month') %}
+    <div class="toolbar" style="border-bottom: 1px solid var(--border); background: var(--bg-muted); justify-content: space-between;">
+        <div class="toolbar-group">
+            <a href="{{ url_for('lectures', view=period_nav.view, anchor_date=period_nav.prev_anchor, day_of_week=filters.day_of_week, class_name=filters.class_name, division=filters.division, lecture_type=filters.lecture_type) }}" class="btn btn-secondary btn-sm">&larr; Previous {{ 'Week' if period_nav.view == 'week' else 'Month' }}</a>
+            <a href="{{ url_for('lectures', view=period_nav.view, anchor_date=today_str, day_of_week=filters.day_of_week, class_name=filters.class_name, division=filters.division, lecture_type=filters.lecture_type) }}" class="btn btn-secondary btn-sm">Current {{ 'Week' if period_nav.view == 'week' else 'Month' }}</a>
+            <a href="{{ url_for('lectures', view=period_nav.view, anchor_date=period_nav.next_anchor, day_of_week=filters.day_of_week, class_name=filters.class_name, division=filters.division, lecture_type=filters.lecture_type) }}" class="btn btn-secondary btn-sm">Next {{ 'Week' if period_nav.view == 'week' else 'Month' }} &rarr;</a>
+        </div>
+        <span class="mono muted" style="font-size: 13px;">{{ period_nav.date_from }} to {{ period_nav.date_to }}</span>
+    </div>
+    {% endif %}
+
+    <form method="get" action="{{ url_for('lectures') }}" class="toolbar">
+        <input type="hidden" name="view" value="{{ filters.view }}">
+        <input type="hidden" name="anchor_date" value="{{ filters.anchor_date }}">
+        <div class="toolbar-group">
+            <select name="day_of_week" class="select" aria-label="Filter by weekday" style="min-width: 135px;">
+                <option value="">All Days</option>
+                {% for d_name in day_names %}
+                    <option value="{{ loop.index0 }}" {% if filters.day_of_week == (loop.index0|string) %}selected{% endif %}>{{ d_name }}</option>
+                {% endfor %}
+            </select>
+            <input
+                type="text"
+                name="class_name"
+                class="input"
+                value="{{ filters.class_name }}"
+                placeholder="Class..."
+                aria-label="Filter by class"
+            >
+            <input
+                type="text"
+                name="division"
+                class="input"
+                value="{{ filters.division }}"
+                placeholder="Division..."
+                aria-label="Filter by division"
+                style="min-width: 110px;"
+            >
+            <input
+                type="date"
+                name="lecture_date"
+                class="input"
+                value="{{ filters.lecture_date }}"
+                aria-label="Filter by date"
+                style="min-width: 140px;"
+            >
+            <select name="lecture_type" class="select" aria-label="Filter by type" style="min-width: 120px;">
+                <option value="">All Types</option>
+                <option value="Theory" {% if filters.lecture_type == 'Theory' %}selected{% endif %}>Theory</option>
+                <option value="Practical" {% if filters.lecture_type == 'Practical' %}selected{% endif %}>Practical</option>
+            </select>
+        </div>
+        <div class="toolbar-group">
+            <button type="submit" class="btn btn-primary btn-sm">Filter</button>
+            <a href="{{ url_for('lectures', view=filters.view, anchor_date=filters.anchor_date) }}" class="btn btn-secondary btn-sm">Reset</a>
+        </div>
+    </form>
+
+    {% if lectures %}
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Lecture</th>
+                        <th>Class / Division</th>
+                        <th>Date &amp; Day</th>
+                        <th>Start Time</th>
+                        <th>End Time</th>
+                        <th>Type</th>
+                        <th>Status</th>
+                        <th>Attendance</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for lec in lectures %}
+                        <tr>
+                            <td>
+                                <strong>{{ lec.subject }}</strong>
+                                {% if lec.is_extra %}
+                                    <span class="badge badge-approved" style="font-size: 11px; margin-left: 4px;">Extra Lecture</span>
+                                {% elif lec.slot_label and lec.slot_label != lec.subject %}
+                                    <div class="muted" style="font-size: 12px;">{{ lec.slot_label }}</div>
+                                {% endif %}
+                                {% if lec.assigned_teacher %}
+                                    <div class="muted" style="font-size: 12px;">Teacher: {{ lec.assigned_teacher }}</div>
+                                {% endif %}
+                                {% if lec.notes %}
+                                    <div class="muted" style="font-size: 12px;">{{ lec.notes }}</div>
+                                {% endif %}
+                            </td>
+                            <td>{{ lec.class_name }} ({{ lec.division }})</td>
+                            <td>
+                                <div class="mono">{{ lec.lecture_date }}</div>
+                                {% if lec.day_name %}<div class="muted" style="font-size: 12px;">{{ lec.day_name }}</div>{% endif %}
+                            </td>
+                            <td class="mono">{{ lec.start_time|time12 }}</td>
+                            <td class="mono">{{ lec.end_time|time12 }}</td>
+                            <td>
+                                <span class="badge {{ 'badge-approved' if lec.lecture_type == 'Practical' else 'badge-neutral' }}">
+                                    {{ lec.lecture_type or 'Theory' }}
+                                </span>
+                            </td>
+                            <td>
+                                {% set st = lec.effective_status or 'Scheduled' %}
+                                {% if st == 'Running' %}
+                                    <span class="badge badge-present">Running</span>
+                                {% elif st == 'Completed' %}
+                                    <span class="badge badge-approved">Completed</span>
+                                {% elif st == 'Missed' %}
+                                    <span class="badge badge-absent">Missed</span>
+                                {% elif st == 'Failed' %}
+                                    <span class="badge badge-rejected">Failed</span>
+                                {% else %}
+                                    <span class="badge badge-neutral">Scheduled</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                <span class="mono">{{ lec.recorded_count }}</span>
+                                <a href="{{ url_for('dashboard', lecture_id=lec.id) }}" class="btn btn-secondary btn-sm" style="margin-left: 6px;">View</a>
+                            </td>
+                            <td>
+                                <form
+                                    method="post"
+                                    action="{{ url_for('delete_lecture_route', lecture_id=lec.id) }}"
+                                    data-confirm="Delete this lecture? Recorded attendance rows will remain in the database."
+                                    style="display: inline;"
+                                >
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                                </form>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% else %}
+        <div class="empty-state">
+            <h3>No lectures found{% if filters.day_name %} on {{ filters.day_name }}{% endif %}{% if period_nav and period_nav.view in ('week', 'month') %} in {{ period_nav.label }}{% endif %}</h3>
+            <p>
+                {% if filters.day_name or filters.class_name or filters.division or filters.lecture_date or filters.lecture_type or (period_nav and period_nav.view in ('week', 'month')) %}
+                    Try switching to <strong>All Days</strong>, moving to another week/month, or clearing your filters. Only actual saved lectures are shown here.
+                {% else %}
+                    Click <strong>+ Add Extra Lecture</strong> or configure your <a href="{{ url_for('timetable') }}">Semester Timetable</a> to schedule sessions.
+                {% endif %}
+            </p>
+        </div>
+    {% endif %}
+</section>
+{% endblock %}

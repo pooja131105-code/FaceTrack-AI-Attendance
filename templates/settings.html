@@ -1,0 +1,271 @@
+{% extends "base.html" %}
+
+{% block title %}Settings & Backups{% endblock %}
+{% block page_title %}Settings &amp; Data Protection{% endblock %}
+{% block page_subtitle %}<p class="page-meta">Configure weekly offs, attendance shortage threshold, active semester, camera status, and verified database backups</p>{% endblock %}
+
+{% block content %}
+<div class="two-col">
+    <!-- General & Attendance Settings -->
+    <section class="card">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">Schedule &amp; Threshold Settings</h2>
+                <p class="card-subtitle">Controls weekly-off rules, shortage alerts, and active semester context</p>
+            </div>
+            <div class="action-menu" data-action-menu>
+                <button
+                    type="button"
+                    class="action-menu-trigger"
+                    aria-label="More settings actions"
+                    aria-haspopup="menu"
+                    aria-expanded="false"
+                    data-menu-trigger
+                >
+                    &#8942;
+                </button>
+                <div class="action-menu-dropdown" role="menu" hidden data-menu-dropdown>
+                    <a href="{{ url_for('timetable') }}" class="action-menu-item" role="menuitem">Manage Timetable</a>
+                    <a href="{{ url_for('holidays') }}" class="action-menu-item" role="menuitem">Manage Holidays</a>
+                    <a href="{{ url_for('export_google_form_students_csv') }}" class="action-menu-item" role="menuitem">Export Students CSV</a>
+                    <a href="{{ url_for('reports') }}" class="action-menu-item" role="menuitem">Open Reports</a>
+                    <a href="#auditLogSection" class="action-menu-item" role="menuitem">Jump to Audit Log</a>
+                </div>
+            </div>
+        </div>
+        <div class="card-body">
+            <form method="post" action="{{ url_for('settings_page') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="action" value="update_settings">
+
+                <div class="form-group" style="margin-bottom: 14px;">
+                    <label class="form-label" for="setThreshold">Attendance Shortage Threshold (%)</label>
+                    <input
+                        class="input"
+                        type="number"
+                        id="setThreshold"
+                        name="attendance_shortage_threshold"
+                        min="1"
+                        max="100"
+                        step="0.5"
+                        value="{{ settings.attendance_shortage_threshold }}"
+                        required
+                    >
+                    <span class="form-hint">Students below this percentage are highlighted in Student and Report views.</span>
+                </div>
+
+                <div class="form-group" style="margin-bottom: 14px;">
+                    <label class="form-label" for="setActiveSem">Active Semester</label>
+                    <select class="select" id="setActiveSem" name="active_semester_id">
+                        <option value="">None / Auto-match by date</option>
+                        {% for sem in semesters %}
+                            <option value="{{ sem.id }}" {% if settings.active_semester_id == sem.id %}selected{% endif %}>
+                                {{ sem.name }} ({{ sem.class_name }} {{ sem.division }}) · {{ sem.start_date }} to {{ sem.end_date }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="form-group" style="margin-bottom: 14px;">
+                    <label class="form-label">Weekly-Off Days (default: Sunday)</label>
+                    <div class="weekday-grid">
+                        {% for d_name in day_names %}
+                            <label class="weekday-chip">
+                                <input
+                                    type="checkbox"
+                                    name="weekly_off_days"
+                                    value="{{ loop.index0 }}"
+                                    {% if loop.index0 in settings.weekly_off_days %}checked{% endif %}
+                                >
+                                <span>{{ d_name[:3] }}</span>
+                            </label>
+                        {% endfor %}
+                    </div>
+                </div>
+
+                <div class="toolbar-group" style="justify-content: flex-end;">
+                    <button type="submit" class="btn btn-primary">Save Settings</button>
+                </div>
+            </form>
+        </div>
+    </section>
+
+    <!-- Camera, Recognition & Privacy Status -->
+    <section class="card">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">Camera &amp; Recognition Status</h2>
+                <p class="card-subtitle">Live SFace + YuNet engine status and privacy retention controls</p>
+            </div>
+            <span class="badge {{ 'badge-present' if recognition.status == 'Running' else 'badge-neutral' }}">
+                {{ recognition.status }}
+            </span>
+        </div>
+        <div class="card-body">
+            <div class="info-list">
+                <div class="info-item">
+                    <div class="info-label">Camera Health</div>
+                    <div class="info-value">{{ recognition.camera_health or 'Disconnected' }}</div>
+                </div>
+                <div class="info-item">
+                    <div class="info-label">Camera Source</div>
+                    <div class="info-value">{{ recognition.camera_source or 'Local Webcam' }}</div>
+                </div>
+                <div class="info-item">
+                    <div class="info-label">Latest Frame Time</div>
+                    <div class="info-value mono">{{ (recognition.last_frame_at|datetime12) or '—' }}</div>
+                </div>
+                <div class="info-item">
+                    <div class="info-label">Auto-Scheduler</div>
+                    <div class="info-value">{{ 'Enabled' if recognition.auto_scheduler_enabled else 'Paused' }}</div>
+                </div>
+                <div class="info-item">
+                    <div class="info-label">Active Lecture</div>
+                    <div class="info-value">{{ recognition.lecture_label or 'None' }}</div>
+                </div>
+                <div class="info-item">
+                    <div class="info-label">Recovery / Last Status</div>
+                    <div class="info-value">{{ recognition.health_message or recognition.error or recognition.stop_reason or 'Normal' }}</div>
+                </div>
+            </div>
+
+            <form method="post" action="{{ url_for('settings_page') }}" data-confirm="Delete expired unknown-face crops older than the chosen retention days?">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="action" value="prune_unknown">
+                <div class="toolbar-group">
+                    <label class="form-label" for="pruneDays" style="margin: 0;">Prune unknown captures older than (days):</label>
+                    <input class="input" type="number" id="pruneDays" name="retention_days" value="14" min="1" max="365" style="width: 85px;">
+                    <button type="submit" class="btn btn-secondary btn-sm">Prune Old Captures</button>
+                </div>
+            </form>
+        </div>
+    </section>
+</div>
+
+<!-- Database Backup & Safe Restore -->
+<section class="card" style="margin-top: 18px;">
+    <div class="card-header">
+        <div>
+            <h2 class="card-title">Database Backups &amp; Safe Restore</h2>
+            <p class="card-subtitle">Create SHA-256 verified SQLite snapshots. Restoring requires explicit confirmation and automatically creates a pre-restore safety backup.</p>
+        </div>
+        {% if can_manage_backups %}
+            <form method="post" action="{{ url_for('settings_create_backup') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-teal">Create Backup Now</button>
+            </form>
+        {% endif %}
+    </div>
+
+    <div class="card-body">
+        {% if not can_manage_backups %}
+            <div class="alert alert-info">
+                Global database backup, download, and restore controls are restricted to the primary administrator account.
+            </div>
+        {% elif backups %}
+            <div class="table-wrap">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Backup File</th>
+                            <th>Created / Modified</th>
+                            <th>Size</th>
+                            <th>SHA-256</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for bk in backups %}
+                            <tr>
+                                <td class="mono"><strong>{{ bk.filename }}</strong></td>
+                                <td class="mono">{{ bk.modified|datetime12 }}</td>
+                                <td class="mono">{{ bk.size_kb }} KB</td>
+                                <td class="mono muted">{{ (bk.sha256[:14] ~ '...') if bk.sha256 else '—' }}</td>
+                                <td>
+                                    <div class="toolbar-group" style="gap: 6px;">
+                                        <a href="{{ url_for('settings_download_backup', filename=bk.filename) }}" class="btn btn-secondary btn-sm">Download</a>
+                                        <button
+                                            type="button"
+                                            class="btn btn-danger btn-sm open-restore-btn"
+                                            data-backup-file="{{ bk.filename }}"
+                                        >
+                                            Restore...
+                                        </button>
+                                    </div>
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <div class="empty-state">
+                <h3>No manual database backups yet</h3>
+                <p>Click <strong>Create Backup Now</strong> to generate a verified SQLite snapshot.</p>
+            </div>
+        {% endif %}
+
+        <form method="post" action="{{ url_for('settings_restore_backup') }}" id="restoreConfirmPanel" class="alert alert-warning" hidden style="margin-top: 16px;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="backup_filename" id="restoreFilenameInput" value="">
+            <h3 style="font-size: 14px; margin-bottom: 6px;">Confirm Database Restore</h3>
+            <p style="margin-bottom: 10px;">
+                You are about to restore <strong class="mono" id="restoreFilenameDisplay"></strong>. A pre-restore backup of the current database will be created automatically first.
+            </p>
+            <div class="form-grid">
+                <div class="form-group">
+                    <label class="form-label" for="confirmRestoreName">Type exact backup filename to confirm:</label>
+                    <input class="input mono" type="text" id="confirmRestoreName" name="confirm_filename" required>
+                </div>
+                <div class="form-group" style="justify-content: flex-end;">
+                    <label class="consent-label">
+                        <input type="checkbox" name="confirm_restore" value="1" required>
+                        <span>I understand this replaces the active database after saving a safety copy.</span>
+                    </label>
+                </div>
+            </div>
+            <div class="toolbar-group" style="margin-top: 12px; justify-content: flex-end;">
+                <button type="button" class="btn btn-secondary btn-sm" id="cancelRestoreBtn">Cancel</button>
+                <button type="submit" class="btn btn-danger btn-sm">Confirm &amp; Restore Database</button>
+            </div>
+        </form>
+    </div>
+</section>
+
+<!-- Audit Trail -->
+<section class="card" id="auditLogSection" style="margin-top: 18px;">
+    <div class="card-header">
+        <div>
+            <h2 class="card-title">Recent Audit Log</h2>
+            <p class="card-subtitle">Traceability for manual attendance corrections, review decisions, timetable updates, holidays, and backups</p>
+        </div>
+    </div>
+    {% if audit_logs %}
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Timestamp (IST)</th>
+                        <th>Action</th>
+                        <th>Summary</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for log in audit_logs %}
+                        <tr>
+                            <td class="mono">{{ log.created_at|datetime12 }}</td>
+                            <td><span class="badge badge-neutral">{{ log.action_type }}</span></td>
+                            <td>{{ log.summary }}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% else %}
+        <div class="empty-state">
+            <h3>No audit events recorded yet</h3>
+            <p>Manual corrections, timetable saves, holidays, and backups appear here automatically.</p>
+        </div>
+    {% endif %}
+</section>
+{% endblock %}

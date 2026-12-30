@@ -1,0 +1,184 @@
+{% extends "base.html" %}
+
+{% block title %}Review Requests{% endblock %}
+{% block page_title %}Review Requests{% endblock %}
+
+{% block content %}
+<section class="card collapsible-panel" id="reviewFormPanel" {% if not open_panel %}hidden{% endif %}>
+    <div class="card-header">
+        <div>
+            <h2 class="card-title">Add Review Request</h2>
+            <p class="card-subtitle">Log an attendance exception for review</p>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" id="closeReviewPanelBtn">Close</button>
+    </div>
+    <div class="card-body">
+        <div id="reviewFormAlert" class="alert alert-error" hidden style="margin-bottom: 12px;"></div>
+        <form method="post" action="{{ url_for('reviews') }}" id="reviewCreateForm">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="form-grid">
+                <div class="form-group full">
+                    <label class="form-label" for="revStudent">Student Name</label>
+                    <input
+                        class="input"
+                        type="text"
+                        id="revStudent"
+                        name="student_name"
+                        list="rosterStudentsList"
+                        value="{{ form_data.student_name if form_data else '' }}"
+                        required
+                    >
+                    <datalist id="rosterStudentsList">
+                        {% for stu in roster %}
+                            <option value="{{ stu.student_name }}">{{ stu.roll_number or '' }}</option>
+                        {% endfor %}
+                    </datalist>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="revRoll">Roll Number</label>
+                    <input class="input" type="text" id="revRoll" name="roll_number" value="{{ form_data.roll_number if form_data else '' }}" placeholder="Optional">
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="revDate">Date</label>
+                    <input class="input" type="date" id="revDate" name="attendance_date" value="{{ form_data.attendance_date if form_data else today_str }}" required>
+                </div>
+
+                <div class="form-group full">
+                    <label class="form-label" for="revLecture">Lecture (optional)</label>
+                    <select class="select" id="revLecture" name="lecture_id">
+                        <option value="">None</option>
+                        {% for lec in lectures %}
+                            <option value="{{ lec.id }}" {% if form_data and form_data.lecture_id == (lec.id|string) %}selected{% endif %}>
+                                {{ lec.lecture_date }} · {{ lec.subject }} ({{ lec.class_name }} {{ lec.division }})
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="revType">Type</label>
+                    <select class="select" id="revType" name="request_type">
+                        {% set sel_type = form_data.request_type if form_data else 'camera_miss' %}
+                        <option value="camera_miss" {% if sel_type == 'camera_miss' %}selected{% endif %}>Camera Miss</option>
+                        <option value="late_arrival" {% if sel_type == 'late_arrival' %}selected{% endif %}>Late Arrival</option>
+                        <option value="medical_permission" {% if sel_type == 'medical_permission' %}selected{% endif %}>Medical Permission</option>
+                        <option value="official_duty" {% if sel_type == 'official_duty' %}selected{% endif %}>Official Duty</option>
+                        <option value="other" {% if sel_type == 'other' %}selected{% endif %}>Other</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="revReqStatus">Requested Status</label>
+                    <select class="select" id="revReqStatus" name="requested_status">
+                        {% set sel_req = form_data.requested_status if form_data else 'Present' %}
+                        <option value="Present" {% if sel_req == 'Present' %}selected{% endif %}>Present</option>
+                        <option value="Excused" {% if sel_req == 'Excused' %}selected{% endif %}>Excused</option>
+                    </select>
+                </div>
+
+                <div class="form-group full">
+                    <label class="form-label" for="revReason">Reason</label>
+                    <textarea class="textarea" id="revReason" name="reason" rows="3" required>{{ form_data.reason if form_data else '' }}</textarea>
+                </div>
+            </div>
+
+            <div class="toolbar-group" style="margin-top: 14px; justify-content: flex-end;">
+                <button type="button" class="btn btn-secondary" data-close-review-panel>Cancel</button>
+                <button type="submit" class="btn btn-primary" id="submitReviewBtn">Submit Request</button>
+            </div>
+        </form>
+    </div>
+</section>
+
+<section class="card">
+    <div class="card-header">
+        <div>
+            <h2 class="card-title">Exception Requests</h2>
+            <p class="card-subtitle">{{ reviews|length }} request(s)</p>
+        </div>
+        <div class="toolbar-group">
+            {% for st in ['All', 'Pending', 'Approved', 'Rejected'] %}
+                <a
+                    href="{{ url_for('reviews', status=st) }}"
+                    class="btn btn-sm {{ 'btn-primary' if status_filter == st else 'btn-secondary' }}"
+                >
+                    {{ st }}
+                </a>
+            {% endfor %}
+            <button
+                type="button"
+                class="btn btn-primary btn-sm"
+                id="openReviewPanelBtn"
+                aria-expanded="{{ 'true' if open_panel else 'false' }}"
+            >
+                + Add Review Request
+            </button>
+        </div>
+    </div>
+
+    <div class="card-body">
+        {% if reviews %}
+            <div class="review-list">
+                {% for item in reviews %}
+                    <div class="review-item">
+                        <div class="review-head">
+                            <div>
+                                <strong>{{ item.student_name }}</strong>
+                                {% if item.roll_number %}
+                                    <span class="mono muted">({{ item.roll_number }})</span>
+                                {% endif %}
+                                <div class="review-meta">
+                                    <span>Date: <strong class="mono">{{ item.attendance_date }}</strong></span>
+                                    <span>Type: <strong>{{ item.request_type.replace('_', ' ')|title }}</strong></span>
+                                    <span>Requested: <strong>{{ item.requested_status }}</strong></span>
+                                    {% if item.lecture_subject %}
+                                        <span>Lecture: <strong>{{ item.lecture_subject }}</strong></span>
+                                    {% endif %}
+                                </div>
+                            </div>
+
+                            {% if item.review_status == 'Approved' %}
+                                <span class="badge badge-approved">Approved</span>
+                            {% elif item.review_status == 'Rejected' %}
+                                <span class="badge badge-rejected">Rejected</span>
+                            {% else %}
+                                <span class="badge badge-pending">Pending</span>
+                            {% endif %}
+                        </div>
+
+                        <p><strong>Reason:</strong> {{ item.reason }}</p>
+
+                        {% if item.teacher_note %}
+                            <p class="muted" style="font-size: 13px;">
+                                <strong>Note:</strong> {{ item.teacher_note }}
+                            </p>
+                        {% endif %}
+
+                        {% if item.review_status == 'Pending' %}
+                            <form method="post" action="{{ url_for('review_decision_route', review_id=item.id) }}" class="review-actions">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input
+                                    type="text"
+                                    name="teacher_note"
+                                    class="input"
+                                    placeholder="Optional note..."
+                                    aria-label="Teacher note"
+                                >
+                                <button type="submit" name="decision" value="Approved" class="btn btn-approve btn-sm">Approve</button>
+                                <button type="submit" name="decision" value="Rejected" class="btn btn-danger btn-sm">Reject</button>
+                            </form>
+                        {% endif %}
+                    </div>
+                {% endfor %}
+            </div>
+        {% else %}
+            <div class="empty-state">
+                <h3>No review requests</h3>
+                <p>No {{ '' if status_filter == 'All' else status_filter|lower + ' ' }}review requests found.</p>
+            </div>
+        {% endif %}
+    </div>
+</section>
+{% endblock %}

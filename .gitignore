@@ -1,0 +1,63 @@
+﻿venv/
+.venv/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+
+facetrack.db
+facetrack_backup*.db
+facetrack_before*.db
+instance/
+
+dataset/
+unknown_faces/
+calendar_uploads/
+timetable_uploads/
+backups/
+*.pkl
+*.onnx
+
+.env
+.env.*
+!.env.example
+
+.vscode/
+
+# Local backup and temporary source files
+*backup*
+*.bak*
+*.before_*
+*.camera-backup
+*.pyq
+*.py.py
+
+# Local databases and personal data
+*.db
+*.sqlite
+*.sqlite3
+*.pkl
+*.onnx
+
+# Additional local backup copies
+*.bak_*
+app_backup.py
+app_before_*.py
+attendance_db_backup.py
+recognize_face_backup.py
+sface_service_backup.py
+sface_service.py.backup*
+sface_service.py.bak*
+sface_service.py.before_*
+sface_service.py.camera-backup
+sface_service_before_*.py
+timetable_ocr.py.before_*
+templates/*.bak*
+templates/*.encoding-backup
+tests/*.bak*
+
+# Exclude local model and unrelated practice folder
+/trainer/
+/CSS/
+
+# Exclude temporary frontend backup
+static/js/facetrack_before_preview.js

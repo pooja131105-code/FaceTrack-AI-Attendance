@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Login | FaceTrack</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/facetrack.css') }}">
+</head>
+<body>
+    <main class="auth-page">
+        <div class="auth-box">
+            <div class="auth-header">
+                <div class="auth-logo" aria-hidden="true">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M4 8V6a2 2 0 0 1 2-2h2"></path>
+                        <path d="M16 4h2a2 2 0 0 1 2 2v2"></path>
+                        <path d="M20 16v2a2 2 0 0 1-2 2h-2"></path>
+                        <path d="M8 20H6a2 2 0 0 1-2-2v-2"></path>
+                        <circle cx="9.5" cy="10" r="1"></circle>
+                        <circle cx="14.5" cy="10" r="1"></circle>
+                        <path d="M9.5 14.5a3.5 3.5 0 0 0 5 0"></path>
+                    </svg>
+                </div>
+                <h1 class="auth-title">FaceTrack</h1>
+                <p class="auth-subtitle">AI-Based Smart Attendance System</p>
+            </div>
+
+            {% with messages = get_flashed_messages(with_categories=true) %}
+                {% if messages %}
+                    <div class="alert-list">
+                        {% for category, msg in messages %}
+                            <div class="alert alert-{{ category if category in ['success', 'error', 'warning', 'info'] else 'info' }}">
+                                {{ msg }}
+                            </div>
+                        {% endfor %}
+                    </div>
+                {% endif %}
+            {% endwith %}
+
+            {% if error %}
+                <div class="alert alert-error" style="margin-bottom: 14px;">
+                    {{ error }}
+                </div>
+            {% endif %}
+
+            <form method="post" action="{{ url_for('login') }}" class="auth-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                {% if next_url %}
+                    <input type="hidden" name="next" value="{{ next_url }}">
+                {% endif %}
+
+                <div class="form-group">
+                    <label class="form-label" for="username">Username</label>
+                    <input
+                        class="input"
+                        type="text"
+                        id="username"
+                        name="username"
+                        value="{{ username }}"
+                        autocomplete="username"
+                        required
+                        autofocus
+                    >
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="password">Password</label>
+                    <input
+                        class="input"
+                        type="password"
+                        id="password"
+                        name="password"
+                        autocomplete="current-password"
+                        required
+                    >
+                </div>
+
+                <button type="submit" class="btn btn-primary" style="width: 100%; padding: 10px 14px; margin-top: 4px;">
+                    Login
+                </button>
+            </form>
+
+            <div class="auth-footer">
+                New teacher? <a href="{{ url_for('register') }}">Create Account</a>
+            </div>
+        </div>
+    </main>
+</body>
+</html>

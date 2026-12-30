@@ -1,0 +1,187 @@
+{% extends "base.html" %}
+
+{% block title %}{{ detail.student.student_name }} - Attendance{% endblock %}
+{% block page_title %}Student Attendance Details{% endblock %}
+{% block page_subtitle %}<p class="page-meta">{{ detail.student.student_name }} · {{ detail.student.class_name }} ({{ detail.student.division }}){% if detail.student.roll_number %} · Roll {{ detail.student.roll_number }}{% endif %}</p>{% endblock %}
+
+{% block content %}
+<div class="toolbar-group" style="margin-bottom: 14px; justify-content: space-between;">
+    <div class="toolbar-group">
+        <a href="{{ url_for('students') }}" class="btn btn-secondary btn-sm">&larr; Back to Students</a>
+        <a href="{{ url_for('analytics_page', student_id=detail.student.id, date_from=filters.date_from, date_to=filters.date_to) }}" class="btn btn-secondary btn-sm" id="studentOpenAnalyticsBtn">Graphs &amp; Analytics</a>
+    </div>
+    <form method="get" action="{{ url_for('student_detail', student_id=detail.student.id) }}" class="toolbar-group" id="studentDetailFilterForm">
+        <input type="date" name="date_from" class="input" value="{{ filters.date_from }}" aria-label="From date" style="width: auto;">
+        <input type="date" name="date_to" class="input" value="{{ filters.date_to }}" aria-label="To date" style="width: auto;">
+        <button type="submit" class="btn btn-primary btn-sm">Filter</button>
+        <a href="{{ url_for('student_detail', student_id=detail.student.id) }}" class="btn btn-secondary btn-sm" id="studentDetailResetFilterLink">Reset</a>
+    </form>
+</div>
+
+<section class="summary-grid">
+    <div class="summary-card">
+        <div class="summary-label">Eligible Lectures</div>
+        <div class="summary-value">{{ detail.eligible_lectures }}</div>
+    </div>
+    <div class="summary-card">
+        <div class="summary-label">Attended</div>
+        <div class="summary-value teal">{{ detail.attended }}</div>
+    </div>
+    <div class="summary-card">
+        <div class="summary-label">Absent</div>
+        <div class="summary-value red">{{ detail.absent }}</div>
+    </div>
+    <div class="summary-card">
+        <div class="summary-label">Needs Review</div>
+        <div class="summary-value amber">{{ detail.needs_review }}</div>
+    </div>
+    <div class="summary-card">
+        <div class="summary-label">Attendance %</div>
+        <div class="summary-value {{ 'red' if detail.attendance_status == 'Low attendance' else ('teal' if detail.attendance_status == 'Normal' else '') }}">
+            {{ (detail.percentage ~ '%') if detail.percentage is not none else '—' }}
+        </div>
+        <div class="summary-subhint">
+            <span class="badge {{ 'badge-absent' if detail.attendance_status == 'Low attendance' else ('badge-late' if detail.attendance_status == 'At threshold' else ('badge-present' if detail.attendance_status == 'Normal' else 'badge-neutral')) }}">
+                {{ detail.attendance_status }}
+            </span>
+            <span class="muted" style="margin-left: 4px;">({{ detail.threshold }}% rule)</span>
+        </div>
+    </div>
+</section>
+
+<div class="two-col">
+    <section class="card">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">Subject-Wise Summary</h2>
+                <p class="card-subtitle">Calculated strictly from conducted eligible lectures</p>
+            </div>
+        </div>
+        {% if detail.subject_breakdown %}
+            <div class="table-wrap">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Subject</th>
+                            <th>Eligible</th>
+                            <th>Present</th>
+                            <th>Absent</th>
+                            <th>%</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for sub in detail.subject_breakdown %}
+                            <tr>
+                                <td><strong>{{ sub.subject }}</strong></td>
+                                <td class="mono">{{ sub.eligible_lectures }}</td>
+                                <td class="mono">{{ sub.present }}</td>
+                                <td class="mono">{{ sub.absent }}</td>
+                                <td>
+                                    {% if sub.percentage is not none %}
+                                        <span class="badge {{ 'badge-absent' if sub.attendance_status == 'Low attendance' else ('badge-late' if sub.attendance_status == 'At threshold' else 'badge-present') }}">{{ sub.percentage }}% · {{ sub.attendance_status }}</span>
+                                    {% else %}
+                                        <span class="badge badge-neutral">{{ sub.attendance_status or 'No eligible lectures' }}</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <div class="empty-state">
+                <h3>No subject attendance data yet</h3>
+                <p>Attendance percentages appear once lectures are completed.</p>
+            </div>
+        {% endif %}
+    </section>
+
+    <section class="card">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">Student Profile &amp; Enrollment</h2>
+                <p class="card-subtitle">Biometric template and registration metadata</p>
+            </div>
+        </div>
+        <div class="card-body">
+            <div class="info-list">
+                <div class="info-item">
+                    <div class="info-label">Registration Status</div>
+                    <div class="info-value">{{ detail.student.registration_status or 'Enrolled' }}</div>
+                </div>
+                <div class="info-item">
+                    <div class="info-label">SFace Template</div>
+                    <div class="info-value">{{ detail.student.template_status or 'Ready' }}</div>
+                </div>
+                <div class="info-item">
+                    <div class="info-label">Institutional ID</div>
+                    <div class="info-value mono">{{ detail.student.institutional_id or '—' }}</div>
+                </div>
+                <div class="info-item">
+                    <div class="info-label">Enrolled Photos</div>
+                    <div class="info-value mono">{{ detail.student.photo_count or 0 }}</div>
+                </div>
+            </div>
+        </div>
+    </section>
+</div>
+
+<section class="card" style="margin-top: 18px;">
+    <div class="card-header">
+        <div>
+            <h2 class="card-title">Date-Wise Lecture Attendance</h2>
+            <p class="card-subtitle">{{ detail.records | length }} lecture record(s)</p>
+        </div>
+    </div>
+    {% if detail.records %}
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>Time</th>
+                        <th>Subject</th>
+                        <th>Lecture Status</th>
+                        <th>Attendance</th>
+                        <th>Entry Time</th>
+                        <th>Source</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for r in detail.records %}
+                        <tr>
+                            <td class="mono">{{ r.lecture_date }}</td>
+                            <td class="mono">{{ r.start_time|time12 }}–{{ r.end_time|time12 }}</td>
+                            <td>
+                                <strong>{{ r.subject }}</strong>
+                                <span class="muted" style="font-size: 12px;">({{ r.lecture_type }})</span>
+                            </td>
+                            <td><span class="badge badge-neutral">{{ r.lecture_status }}</span></td>
+                            <td>
+                                {% if r.attendance_status in ('Present', 'Approved') %}
+                                    <span class="badge badge-present">{{ r.attendance_status }}</span>
+                                {% elif r.attendance_status == 'Late' %}
+                                    <span class="badge badge-late">Late</span>
+                                {% elif r.attendance_status == 'Absent' %}
+                                    <span class="badge badge-absent">Absent</span>
+                                {% elif r.attendance_status == 'Needs Review' %}
+                                    <span class="badge badge-review">Review Required</span>
+                                {% else %}
+                                    <span class="badge badge-neutral">{{ r.attendance_status }}</span>
+                                {% endif %}
+                            </td>
+                            <td class="mono">{{ (r.entry_time|time12) or '—' }}</td>
+                            <td class="muted">{{ r.source }}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% else %}
+        <div class="empty-state">
+            <h3>No lecture records in selected range</h3>
+            <p>Adjust the date filter or schedule lectures for {{ detail.student.class_name }} ({{ detail.student.division }}).</p>
+        </div>
+    {% endif %}
+</section>
+{% endblock %}

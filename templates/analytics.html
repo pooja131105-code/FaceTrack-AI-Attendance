@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+
+{% block title %}Graphs &amp; Analytics{% endblock %}
+{% block page_title %}Graphs &amp; Analytics{% endblock %}
+{% block page_subtitle %}<p class="page-meta">Monthly, weekly, subject-wise, and student-wise attendance percentages</p>{% endblock %}
+
+{% block content %}
+<section class="card analytics-filter-card">
+    <div class="card-header">
+        <div>
+            <h2 class="card-title">Filters</h2>
+            <p class="card-subtitle">Filter attendance charts by date range or subject.</p>
+        </div>
+        <div class="toolbar-group">
+            <a href="{{ url_for('reports') }}" class="btn btn-secondary btn-sm">Open Reports</a>
+        </div>
+    </div>
+
+    <form method="get" action="{{ url_for('analytics_page') }}" class="toolbar analytics-toolbar" id="analyticsPageFilterForm">
+        <div class="toolbar-group analytics-filter-fields">
+            <label class="analytics-field">
+                <span class="analytics-field-label">From</span>
+                <input
+                    type="date"
+                    name="date_from"
+                    class="input"
+                    value="{{ filters.date_from }}"
+                    aria-label="From date"
+                >
+            </label>
+            <label class="analytics-field">
+                <span class="analytics-field-label">To</span>
+                <input
+                    type="date"
+                    name="date_to"
+                    class="input"
+                    value="{{ filters.date_to }}"
+                    aria-label="To date"
+                >
+            </label>
+            <label class="analytics-field analytics-field-subject">
+                <span class="analytics-field-label">Subject</span>
+                <select name="subject" class="select" aria-label="Subject">
+                    <option value="">All Subjects</option>
+                    {% for sub in subjects_list %}
+                        <option value="{{ sub }}" {% if filters.subject == sub %}selected{% endif %}>{{ sub }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+        </div>
+
+        <div class="toolbar-group">
+            <button type="submit" class="btn btn-primary btn-sm">Apply</button>
+            <a href="{{ url_for('analytics_page') }}" class="btn btn-secondary btn-sm" id="analyticsResetFilterLink">Reset</a>
+        </div>
+    </form>
+</section>
+
+{% set analytics_api_url = url_for('api_reports_analytics') %}
+{% set analytics_mode = 'analytics' %}
+{% set analytics_report_type = '' %}
+{% include "_analytics_graphs.html" %}
+{% endblock %}

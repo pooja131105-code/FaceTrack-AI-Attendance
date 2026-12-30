@@ -1,0 +1,509 @@
+{% extends "base.html" %}
+
+{% block title %}Reports{% endblock %}
+{% block page_title %}Attendance Reports{% endblock %}
+{% block page_subtitle %}<p class="page-meta">Weekly, monthly, student-wise, and subject-wise reports computed from actual eligible lecture records</p>{% endblock %}
+
+{% block content %}
+<div class="mode-tabs" role="tablist" aria-label="Report type">
+    {% for r_key, r_label in [('weekly', 'Weekly Report'), ('monthly', 'Monthly Report'), ('student', 'Student-Wise'), ('subject', 'Subject-Wise'), ('records', 'Detailed Log')] %}
+        <a
+            href="{{ url_for('reports', report_type=r_key) }}"
+            class="mode-tab {{ 'active' if report_type == r_key else '' }}"
+            role="tab"
+            aria-selected="{{ 'true' if report_type == r_key else 'false' }}"
+        >
+            {{ r_label }}
+        </a>
+    {% endfor %}
+</div>
+
+<section class="card">
+    <div class="card-header">
+        <div>
+            <h2 class="card-title">
+                {% if report_type == 'weekly' %}Weekly Attendance Report
+                {% elif report_type == 'monthly' %}Monthly Attendance Report{% if monthly_data %} — {{ monthly_data.month_label }}{% endif %}
+                {% elif report_type == 'student' %}Student-Wise Attendance Report
+                {% elif report_type == 'subject' %}Subject-Wise Attendance Report
+                {% else %}Detailed Attendance Log{% endif %}
+            </h2>
+            <p class="card-subtitle">Cancelled lectures, holidays, weekly offs, and missed/failed sessions are separated from student absences.</p>
+        </div>
+        <div class="toolbar-group">
+            <a
+                href="{{ url_for('analytics_page') }}"
+                class="btn btn-secondary btn-sm"
+                id="reportsOpenAnalyticsBtn"
+            >
+                Graphs &amp; Analytics
+            </a>
+            <a
+                href="{{ url_for('export_reports_csv', **filters) }}"
+                class="btn btn-teal btn-sm"
+                id="reportsExportCsvBtn"
+            >
+                Export CSV
+            </a>
+            <a
+                href="{{ url_for('export_reports_pdf', **filters) }}"
+                class="btn btn-primary btn-sm"
+                id="reportsExportPdfBtn"
+            >
+                Export PDF
+            </a>
+        </div>
+    </div>
+
+    <form method="get" action="{{ url_for('reports') }}" class="toolbar" id="reportsFilterForm">
+        <input type="hidden" name="report_type" value="{{ report_type }}">
+        <div class="toolbar-group">
+            {% if report_type == 'weekly' %}
+                <input type="date" name="week_start" class="input" value="{{ filters.week_start }}" title="Week starting date" aria-label="Week start date" style="min-width: 145px;">
+                <input type="date" name="date_from" class="input" value="{{ filters.date_from }}" title="Custom from date" aria-label="From date" style="min-width: 145px;">
+                <input type="date" name="date_to" class="input" value="{{ filters.date_to }}" title="Custom to date" aria-label="To date" style="min-width: 145px;">
+            {% elif report_type == 'monthly' %}
+                <select name="month" class="select" aria-label="Month" style="min-width: 130px;">
+                    {% for m_num, m_name in [(1,'January'),(2,'February'),(3,'March'),(4,'April'),(5,'May'),(6,'June'),(7,'July'),(8,'August'),(9,'September'),(10,'October'),(11,'November'),(12,'December')] %}
+                        <option value="{{ m_num }}" {% if filters.month == m_num %}selected{% endif %}>{{ m_name }}</option>
+                    {% endfor %}
+                </select>
+                <input type="number" name="year" class="input" value="{{ filters.year }}" min="2020" max="2035" aria-label="Year" style="width: 95px; min-width: 95px;">
+            {% elif report_type == 'student' %}
+                <input type="text" name="q" class="input" value="{{ filters.q }}" placeholder="Name or roll no..." aria-label="Search student name or roll">
+                <select name="student_id" class="select" aria-label="Select Student">
+                    <option value="">All / First Match</option>
+                    {% if student_data %}
+                        {% for item in student_data.students %}
+                            <option value="{{ item.student.id }}" {% if filters.student_id == item.student.id %}selected{% endif %}>
+                                {{ item.student.student_name }}{% if item.student.roll_number %} ({{ item.student.roll_number }}){% endif %}
+                            </option>
+                        {% endfor %}
+                    {% endif %}
+                </select>
+                <input type="date" name="date_from" class="input" value="{{ filters.date_from }}" aria-label="From date" style="min-width: 140px;">
+                <input type="date" name="date_to" class="input" value="{{ filters.date_to }}" aria-label="To date" style="min-width: 140px;">
+            {% elif report_type == 'subject' %}
+                <select name="subject" class="select" aria-label="Subject">
+                    <option value="">All Subjects</option>
+                    {% for sub in subjects_list %}
+                        <option value="{{ sub }}" {% if filters.subject == sub %}selected{% endif %}>{{ sub }}</option>
+                    {% endfor %}
+                </select>
+                <input type="date" name="date_from" class="input" value="{{ filters.date_from }}" aria-label="From date" style="min-width: 140px;">
+                <input type="date" name="date_to" class="input" value="{{ filters.date_to }}" aria-label="To date" style="min-width: 140px;">
+            {% else %}
+                <select name="lecture_id" class="select" aria-label="Filter by lecture">
+                    <option value="">All Lectures</option>
+                    {% for lec in lectures %}
+                        <option value="{{ lec.id }}" {% if filters.lecture_id == lec.id %}selected{% endif %}>
+                            {{ lec.lecture_date }} · {{ lec.subject }} ({{ lec.class_name }} {{ lec.division }})
+                        </option>
+                    {% endfor %}
+                </select>
+                <input type="date" name="date_from" class="input" value="{{ filters.date_from }}" aria-label="From date" style="min-width: 140px;">
+                <input type="date" name="date_to" class="input" value="{{ filters.date_to }}" aria-label="To date" style="min-width: 140px;">
+            {% endif %}
+
+            {% if report_type != 'subject' %}
+                <select name="subject" class="select" aria-label="Subject">
+                    <option value="">All Subjects</option>
+                    {% for sub in subjects_list %}
+                        <option value="{{ sub }}" {% if filters.subject == sub %}selected{% endif %}>{{ sub }}</option>
+                    {% endfor %}
+                </select>
+            {% endif %}
+
+            {% if report_type in ('weekly', 'monthly', 'subject') %}
+                <select name="class_name" class="select" aria-label="Class">
+                    <option value="">All Classes</option>
+                    {% for cls, div in class_divisions %}
+                        <option value="{{ cls }}" {% if filters.class_name == cls %}selected{% endif %}>{{ cls }}</option>
+                    {% endfor %}
+                </select>
+            {% endif %}
+        </div>
+
+        <div class="toolbar-group">
+            <button type="submit" class="btn btn-primary btn-sm">Apply</button>
+            <a href="{{ url_for('reports', report_type=report_type) }}" class="btn btn-secondary btn-sm" id="reportsResetFilterLink">Clear</a>
+        </div>
+    </form>
+
+    {# --- WEEKLY OR MONTHLY OR SUBJECT SHARED SUMMARY --- #}
+    {% set pdata = weekly_data or monthly_data or subject_data %}
+    {% if pdata %}
+        <div class="report-summary-bar" style="margin: 0; border-radius: 0; border-left: none; border-right: none; border-top: none;">
+            <span>Range: <strong class="mono">{{ pdata.date_from }} to {{ pdata.date_to }}</strong></span>
+            <span>Scheduled: <strong>{{ pdata.stats.scheduled_lectures }}</strong></span>
+            <span>Conducted: <strong>{{ pdata.stats.conducted_lectures }}</strong></span>
+            <span>Cancelled: <strong>{{ pdata.stats.cancelled_lectures }}</strong></span>
+            <span>Missed / Failed: <strong>{{ pdata.stats.missed_lectures + pdata.stats.failed_lectures }}</strong></span>
+            <span>Holidays / Off Days: <strong>{{ pdata.stats.holiday_days + pdata.stats.weekly_off_days }}</strong></span>
+            <span>Present: <strong>{{ pdata.stats.present }}</strong></span>
+            <span>Absent: <strong>{{ pdata.stats.absent }}</strong></span>
+            <span>Needs Review: <strong>{{ pdata.stats.needs_review }}</strong></span>
+            <span>Attendance %: <strong>{{ (pdata.stats.attendance_rate ~ '%') if pdata.stats.attendance_rate is not none else '—' }}</strong></span>
+        </div>
+
+        <div class="card-body">
+            {% if report_type == 'monthly' %}
+                <h3 class="section-subtitle">Daily Breakdown ({{ monthly_data.month_label }})</h3>
+                <div class="table-wrap" style="margin-bottom: 18px;">
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th>Date</th>
+                                <th>Day</th>
+                                <th>Status</th>
+                                <th>Conducted</th>
+                                <th>Cancelled</th>
+                                <th>Missing / Failed</th>
+                                <th>Present</th>
+                                <th>Absent</th>
+                                <th>Rate</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for d in monthly_data.daily_summary %}
+                                <tr>
+                                    <td class="mono">{{ d.date }}</td>
+                                    <td>{{ d.weekday }}</td>
+                                    <td>
+                                        {% if d.day_status == 'Holiday' %}
+                                            <span class="badge badge-approved">Holiday: {{ d.off_reason }}</span>
+                                        {% elif d.day_status == 'Weekly Off' %}
+                                            <span class="badge badge-neutral">Weekly Off</span>
+                                        {% elif d.day_status == 'Conducted' %}
+                                            <span class="badge badge-present">Conducted</span>
+                                        {% elif d.day_status == 'Cancelled' %}
+                                            <span class="badge badge-rejected">Cancelled</span>
+                                        {% elif d.day_status == 'Missed / Failed' %}
+                                            <span class="badge badge-late">Missed / Failed</span>
+                                        {% else %}
+                                            <span class="badge badge-neutral">{{ d.day_status }}</span>
+                                        {% endif %}
+                                    </td>
+                                    <td class="mono">{{ d.conducted }}</td>
+                                    <td class="mono">{{ d.cancelled }}</td>
+                                    <td class="mono">{{ d.missed + d.failed }}</td>
+                                    <td class="mono">{{ d.present }}</td>
+                                    <td class="mono">{{ d.absent }}</td>
+                                    <td class="mono">{{ (d.rate ~ '%') if d.rate is not none else '—' }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% endif %}
+
+            {% if pdata.subject_summary %}
+                <h3 class="section-subtitle">Subject-Wise Summary</h3>
+                <div class="table-wrap" style="margin-bottom: 18px;">
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th>Subject</th>
+                                <th>Class / Div</th>
+                                <th>Scheduled</th>
+                                <th>Conducted</th>
+                                <th>Cancelled</th>
+                                <th>Missed / Failed</th>
+                                <th>Present</th>
+                                <th>Absent</th>
+                                <th>Rate</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for sub in pdata.subject_summary %}
+                                <tr>
+                                    <td><strong>{{ sub.subject }}</strong></td>
+                                    <td>{{ sub.class_name }} ({{ sub.division }})</td>
+                                    <td class="mono">{{ sub.scheduled }}</td>
+                                    <td class="mono">{{ sub.conducted }}</td>
+                                    <td class="mono">{{ sub.cancelled }}</td>
+                                    <td class="mono">{{ sub.missed + sub.failed }}</td>
+                                    <td class="mono">{{ sub.present }}</td>
+                                    <td class="mono">{{ sub.absent }}</td>
+                                    <td>
+                                        {% if sub.percentage is not none %}
+                                            <span class="badge {{ 'badge-absent' if sub.percentage < pdata.threshold else 'badge-present' }}">{{ sub.percentage }}%</span>
+                                        {% else %}
+                                            <span class="muted">—</span>
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% endif %}
+
+            {% if pdata.student_summary and report_type in ('weekly', 'monthly') %}
+                <h3 class="section-subtitle">Student-Wise Summary (Shortage threshold: {{ pdata.threshold }}%)</h3>
+                <div class="table-wrap" style="margin-bottom: 18px;">
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th>Student</th>
+                                <th>Roll No</th>
+                                <th>Eligible Lectures</th>
+                                <th>Present</th>
+                                <th>Absent</th>
+                                <th>Needs Review</th>
+                                <th>Percentage</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for s in pdata.student_summary %}
+                                <tr>
+                                    <td><strong>{{ s.student_name }}</strong></td>
+                                    <td class="mono">{{ s.roll_number or '—' }}</td>
+                                    <td class="mono">{{ s.eligible_lectures }}</td>
+                                    <td class="mono">{{ s.present }}</td>
+                                    <td class="mono">{{ s.absent }}</td>
+                                    <td class="mono">{{ s.needs_review }}</td>
+                                    <td>
+                                        {% if s.percentage is not none %}
+                                            <span class="badge {{ 'badge-absent' if s.attendance_status == 'Low attendance' else ('badge-late' if s.attendance_status == 'At threshold' else 'badge-present') }}">
+                                                {{ s.percentage }}% · {{ s.attendance_status }}
+                                            </span>
+                                        {% else %}
+                                            <span class="badge badge-neutral">{{ s.attendance_status or 'No eligible lectures' }}</span>
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% endif %}
+
+            {% if pdata.lectures %}
+                <h3 class="section-subtitle">Lecture Breakdown</h3>
+                <div class="table-wrap">
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th>Date &amp; Time</th>
+                                <th>Subject</th>
+                                <th>Status</th>
+                                <th>Present</th>
+                                <th>Absent</th>
+                                <th>Missing Record</th>
+                                <th>Rate</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for lec in pdata.lectures %}
+                                <tr>
+                                    <td class="mono">{{ lec.lecture_date }} · {{ lec.start_time|time12 }}–{{ lec.end_time|time12 }}</td>
+                                    <td>
+                                        <strong>{{ lec.subject }}</strong>
+                                        <div class="muted" style="font-size: 12px;">{{ lec.class_name }} ({{ lec.division }}) · {{ lec.lecture_type }}</div>
+                                    </td>
+                                    <td>
+                                        {% if lec.status == 'Conducted' %}
+                                            <span class="badge badge-present">Conducted</span>
+                                        {% elif lec.status == 'Cancelled' %}
+                                            <span class="badge badge-rejected">Cancelled</span>
+                                        {% elif lec.status == 'Missing Record' %}
+                                            <span class="badge badge-late" title="{{ lec.status_reason }}">No Camera Record</span>
+                                        {% else %}
+                                            <span class="badge badge-neutral">{{ lec.status }}</span>
+                                        {% endif %}
+                                    </td>
+                                    <td class="mono">{{ lec.present }}</td>
+                                    <td class="mono">{{ lec.absent }}</td>
+                                    <td class="mono">{{ lec.missing_records }}</td>
+                                    <td class="mono">{{ (lec.rate ~ '%') if lec.rate is not none else '—' }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <div class="empty-state">
+                    <h3>No lectures found in this period</h3>
+                    <p>Only holidays/off days or empty schedules exist for the selected filters.</p>
+                </div>
+            {% endif %}
+        </div>
+
+    {% elif student_data %}
+        <div class="report-summary-bar" style="margin: 0; border-radius: 0; border-left: none; border-right: none; border-top: none;">
+            <span>Students Matched: <strong>{{ student_data.students | length }}</strong></span>
+            <span>Below {{ student_data.threshold }}%: <strong>{{ student_data.shortage_count }}</strong></span>
+        </div>
+        <div class="card-body">
+            {% if student_data.students %}
+                <h3 class="section-subtitle">Student Overview</h3>
+                <div class="table-wrap" style="margin-bottom: 18px;">
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th>Student</th>
+                                <th>Roll No</th>
+                                <th>Class</th>
+                                <th>Eligible</th>
+                                <th>Attended</th>
+                                <th>Absent</th>
+                                <th>Percentage</th>
+                                <th>Detail</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for item in student_data.students %}
+                                <tr>
+                                    <td><strong>{{ item.student.student_name }}</strong></td>
+                                    <td class="mono">{{ item.student.roll_number or '—' }}</td>
+                                    <td>{{ item.student.class_name }} ({{ item.student.division }})</td>
+                                    <td class="mono">{{ item.eligible_lectures }}</td>
+                                    <td class="mono">{{ item.attended }}</td>
+                                    <td class="mono">{{ item.absent }}</td>
+                                    <td>
+                                        {% if item.percentage is not none %}
+                                            <span class="badge {{ 'badge-absent' if item.attendance_status == 'Low attendance' else ('badge-late' if item.attendance_status == 'At threshold' else 'badge-present') }}">
+                                                {{ item.percentage }}% · {{ item.attendance_status }}
+                                            </span>
+                                        {% else %}
+                                            <span class="badge badge-neutral">{{ item.attendance_status or 'No eligible lectures' }}</span>
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        <a href="{{ url_for('reports', report_type='student', student_id=item.student.id, date_from=filters.date_from, date_to=filters.date_to) }}" class="btn btn-secondary btn-sm">Inspect</a>
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+
+                {% if student_data.selected_student %}
+                    {% set sel = student_data.selected_student %}
+                    <h3 class="section-subtitle">
+                        Subject &amp; Date Breakdown — {{ sel.student.student_name }} ({{ (sel.percentage ~ '%') if sel.percentage is not none else '—' }})
+                    </h3>
+                    <div class="table-wrap" style="margin-bottom: 14px;">
+                        <table class="table">
+                            <thead>
+                                <tr>
+                                    <th>Subject</th>
+                                    <th>Eligible</th>
+                                    <th>Present</th>
+                                    <th>Absent</th>
+                                    <th>%</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for sub in sel.subject_breakdown %}
+                                    <tr>
+                                        <td><strong>{{ sub.subject }}</strong></td>
+                                        <td class="mono">{{ sub.eligible_lectures }}</td>
+                                        <td class="mono">{{ sub.present }}</td>
+                                        <td class="mono">{{ sub.absent }}</td>
+                                        <td class="mono">{{ (sub.percentage ~ '%') if sub.percentage is not none else '—' }}</td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div class="table-wrap">
+                        <table class="table">
+                            <thead>
+                                <tr>
+                                    <th>Date &amp; Time</th>
+                                    <th>Subject</th>
+                                    <th>Lecture Status</th>
+                                    <th>Attendance</th>
+                                    <th>Entry Time</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for r in sel.records %}
+                                    <tr>
+                                        <td class="mono">{{ r.lecture_date }} · {{ r.start_time|time12 }}–{{ r.end_time|time12 }}</td>
+                                        <td><strong>{{ r.subject }}</strong></td>
+                                        <td><span class="badge badge-neutral">{{ r.lecture_status }}</span></td>
+                                        <td><span class="badge {{ 'badge-present' if r.attendance_status in ('Present','Approved') else ('badge-absent' if r.attendance_status == 'Absent' else 'badge-neutral') }}">{{ r.attendance_status }}</span></td>
+                                        <td class="mono">{{ (r.entry_time|time12) or '—' }}</td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                {% endif %}
+            {% else %}
+                <div class="empty-state">
+                    <h3>No matching students found</h3>
+                    <p>Clear your search query or enroll students first.</p>
+                </div>
+            {% endif %}
+        </div>
+
+    {% else %}
+        {# Detailed Log (legacy compatible view) #}
+        <div class="report-summary-bar" style="margin: 0; border-radius: 0; border-left: none; border-right: none; border-top: none;">
+            <span>Total Records: <strong>{{ stats.total_records }}</strong></span>
+            <span>Present / Approved: <strong>{{ stats.present }}</strong></span>
+            <span>Absent: <strong>{{ stats.absent }}</strong></span>
+            <span>Review Required: <strong>{{ stats.needs_review }}</strong></span>
+            <span>Attendance Rate: <strong>{{ (stats.attendance_rate ~ '%') if stats.attendance_rate is not none else '—' }}</strong></span>
+        </div>
+
+        {% if records %}
+            <div class="table-wrap">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Subject &amp; Class</th>
+                            <th>Student Name</th>
+                            <th>Roll Number</th>
+                            <th>Entry Time</th>
+                            <th>Last Seen Time</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in records %}
+                            <tr>
+                                <td class="mono">{{ row.attendance_date }}</td>
+                                <td>
+                                    <strong>{{ row.subject }}</strong>
+                                    <div class="muted" style="font-size: 12px;">{{ row.class_name }} ({{ row.division }})</div>
+                                </td>
+                                <td><strong>{{ row.student_name }}</strong></td>
+                                <td class="{{ 'mono' if row.roll_number else 'muted' }}">{{ row.roll_number or '—' }}</td>
+                                <td class="{{ 'mono' if row.entry_time else 'muted' }}">{{ (row.entry_time|time12) or '—' }}</td>
+                                <td class="{{ 'mono' if row.last_seen_time else 'muted' }}">{{ (row.last_seen_time|time12) or '—' }}</td>
+                                <td>
+                                    {% if row.status == 'Present' %}
+                                        <span class="badge badge-present">Present</span>
+                                    {% elif row.status == 'Late' %}
+                                        <span class="badge badge-late">Late</span>
+                                    {% elif row.status == 'Approved' %}
+                                        <span class="badge badge-approved">Approved</span>
+                                    {% elif row.status == 'Absent' %}
+                                        <span class="badge badge-absent">Absent</span>
+                                    {% elif row.status == 'Needs Review' %}
+                                        <span class="badge badge-review">Review Required</span>
+                                    {% else %}
+                                        <span class="badge badge-neutral">{{ row.status }}</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <div class="empty-state">
+                <h3>No report records available</h3>
+                <p>Schedule lectures and record attendance to view and export CSV or PDF reports.</p>
+            </div>
+        {% endif %}
+    {% endif %}
+</section>
+{% endblock %}

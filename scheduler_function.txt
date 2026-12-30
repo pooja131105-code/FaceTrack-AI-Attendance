@@ -1,0 +1,260 @@
+    return {
+        "created": created_lectures,
+        "skipped": skipped_slots,
+        "conflicts": conflicts,
+    }
+
+
+def ensure_daily_timetable_lectures(teacher_id=None, target_date=None, now=None):
+    """
+    Idempotently initialize daily lectures for active teacher(s) without creating
+    duplicates or overlapping existing slots.
+    - Respects weekly-off settings and configured holidays (skips creation on off/holiday dates).
+    - Uses ONLY active confirmed Semester Timetable entries matching the current day,
+      semester, division, and effective date range (never hardcodes 'Machine Learning'
+      or assumes 7 daily lectures).
+    """
+    current = ist_now(now)
+    clean_date = (target_date or current.strftime("%Y-%m-%d")).strip()
+    target_dt = datetime.strptime(clean_date, "%Y-%m-%d")
+    target_weekday = target_dt.weekday()
+    now_iso = current.strftime("%Y-%m-%d %H:%M:%S")
+
+    created = []
+    skipped = 0
+    skipped_off_teachers = []
+    teachers_without_timetable = []
+
+    with _DAILY_TIMETABLE_LOCK:
+        with _db_cursor() as connection:
+            if teacher_id is not None:
+                teachers = connection.execute(
+                    "SELECT * FROM teachers WHERE id = ? AND is_active = 1",
+                    (int(teacher_id),),
+                ).fetchall()
+            else:
+                teachers = connection.execute(
+                    "SELECT * FROM teachers WHERE is_active = 1 ORDER BY id ASC"
+                ).fetchall()
+
+            for teacher in teachers:
+                t_id = teacher["id"]
+                off_info = is_weekly_off_or_holiday(t_id, clean_date, connection=connection)
+                if off_info["is_off"]:
+                    skipped_off_teachers.append({
+                        "teacher_id": t_id,
+                        "reason": off_info["reason"],
+                    })
+                    continue
+
+                clean_class = (teacher["class_name"] or "").strip()
+                clean_div = (teacher["division"] or "").strip()
+
+                has_sem_entries_row = connection.execute(
+                    "SELECT 1 FROM semester_timetable_entries WHERE teacher_id = ? AND is_active = 1 LIMIT 1",
+                    (t_id,),
+                ).fetchone()
+
+                if not has_sem_entries_row:
+                    teachers_without_timetable.append(t_id)
+                    continue
+
+                # Select active semester timetable entries matching target_weekday and date range.
+                sem_rows = connection.execute(
+                    """
+                    SELECT e.*, s.start_date AS sem_start, s.end_date AS sem_end, s.is_active AS sem_active
+                    FROM semester_timetable_entries e
+                    LEFT JOIN semesters s ON e.semester_id = s.id
+                    WHERE e.teacher_id = ?
+                      AND e.is_active = 1
+                      AND e.day_of_week = ?
+                      AND (e.semester_id IS NULL OR (s.is_active = 1 AND s.start_date <= ? AND s.end_date >= ?))
+                      AND (e.effective_from IS NULL OR e.effective_from = '' OR e.effective_from <= ?)
+                      AND (e.effective_to IS NULL OR e.effective_to = '' OR e.effective_to >= ?)
+                    ORDER BY e.start_time ASC, e.id ASC
+                    """,
+                    (t_id, target_weekday, clean_date, clean_date, clean_date, clean_date),
+                ).fetchall()
+
+                slots_to_create = []
+                for sr in sem_rows:
+                    slots_to_create.append({
+                        "class_name": sr["class_name"],
+                        "division": sr["division"],
+                        "subject": sr["subject"],
+                        "start_time": sr["start_time"],
+                        "end_time": sr["end_time"],
+                        "lecture_type": sr["lecture_type"] or "Theory",
+                        "slot_label": sr["slot_label"] or sr["subject"],
+                        "room": sr["room"] or "",
+                        "notes": sr["notes"] or "Auto-generated from semester timetable",
+                        "assigned_teacher": sr["assigned_teacher"] or "",
+                        "semester_id": sr["semester_id"],
+                        "semester_entry_id": sr["id"],
+                    })
+
+                for slot in slots_to_create:
+                    s_class = (slot["class_name"] or clean_class).strip()
+                    s_div = (slot["division"] or clean_div).strip()
+                    if not s_class or not s_div:
+                        continue
+                    start_time = slot["start_time"]
+                    end_time = slot["end_time"]
+                    slot_label = slot["slot_label"]
+                    subj = slot["subject"]
+                    lec_type = slot["lecture_type"] if slot["lecture_type"] in ("Theory", "Practical") else "Theory"
+
+                    existing_exact = connection.execute(
+                        """
+                        SELECT id FROM lectures
+                        WHERE teacher_id = ?
+                          AND LOWER(TRIM(class_name)) = LOWER(TRIM(?))
+                          AND LOWER(TRIM(division)) = LOWER(TRIM(?))
+                          AND lecture_date = ?
+                          AND start_time = ?
+                        LIMIT 1
+                        """,
+                        (t_id, s_class, s_div, clean_date, start_time),
+                    ).fetchone()
+                    if existing_exact:
+                        skipped += 1
+                        continue
+
+                    overlap = find_overlapping_lecture(
+                        teacher_id=t_id,
+                        class_name=s_class,
+                        division=s_div,
+                        lecture_date=clean_date,
+                        start_time=start_time,
+                        end_time=end_time,
+                        connection=connection,
+                    )
+                    if overlap:
+                        skipped += 1
+                        continue
+
+                    dur_mins = 60
+                    try:
+                        st_dt = datetime.strptime(start_time, "%H:%M")
+                        en_dt = datetime.strptime(end_time, "%H:%M")
+                        dur_mins = max(1, int((en_dt - st_dt).total_seconds() // 60))
+                    except ValueError:
+                        pass
+
+                    connection.execute(
+                        """
+                        INSERT OR IGNORE INTO timetable_slots (
+                            teacher_id, class_name, division, schedule_date,
+                            schedule_type, slot_label, subject, start_time, end_time,
+                            duration_minutes, created_at
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            t_id,
+                            s_class,
+                            s_div,
+                            clean_date,
+                            lec_type,
+                            slot_label or subj,
+                            subj,
+                            start_time,
+                            end_time,
+                            dur_mins,
+                            now_iso,
+                        ),
+                    )
+                    slot_row = connection.execute(
+                        """
+                        SELECT id FROM timetable_slots
+                        WHERE teacher_id = ? AND class_name = ? AND division = ?
+                          AND schedule_date = ? AND start_time = ?
+                        LIMIT 1
+                        """,
+                        (t_id, s_class, s_div, clean_date, start_time),
+                    ).fetchone()
+                    timetable_slot_id = slot_row["id"] if slot_row else None
+
+                    base_session = (
+                        f"{slot_label or subj} · {subj} "
+                        f"({s_class} {s_div} {start_time})"
+                    )
+                    session_name = base_session
+                    suffix = 2
+                    while connection.execute(
+                        "SELECT 1 FROM lectures WHERE lecture_date = ? AND session_name = ? LIMIT 1",
+                        (clean_date, session_name),
+                    ).fetchone():
+                        session_name = f"{base_session} #{suffix}"
+                        suffix += 1
+
+                    try:
+                        cursor = connection.execute(
+                            """
+                            INSERT INTO lectures (
+                                teacher_id, class_name, division, subject,
+                                lecture_date, start_time, end_time, session_name, notes,
+                                lecture_type, slot_label, timetable_slot_id, session_status,
+                                room, semester_id, semester_entry_id, assigned_teacher,
+                                is_extra, created_at
+                            )
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Scheduled', ?, ?, ?, ?, 0, ?)
+                            """,
+                            (
+                                t_id,
+                                s_class,
+                                s_div,
+                                subj,
+                                clean_date,
+                                start_time,
+                                end_time,
+                                session_name,
+                                slot["notes"],
+                                lec_type,
+                                slot_label,
+                                timetable_slot_id,
+                                slot["room"] or None,
+                                slot["semester_id"],
+                                slot["semester_entry_id"],
+                                slot["assigned_teacher"] or None,
+                                now_iso,
+                            ),
+                        )
+                        created.append({
+                            "id": cursor.lastrowid,
+                            "teacher_id": t_id,
+                            "slot_label": slot_label,
+                            "subject": subj,
+                            "lecture_type": lec_type,
+                            "lecture_date": clean_date,
+                            "start_time": start_time,
+                            "end_time": end_time,
+                            "class_name": s_class,
+                            "division": s_div,
+                            "assigned_teacher": slot["assigned_teacher"] or None,
+                        })
+                    except sqlite3.IntegrityError:
+                        skipped += 1
+
+    return {
+        "date": clean_date,
+        "created": created,
+        "skipped": skipped,
+        "skipped_off": len(skipped_off_teachers) > 0 and len(created) == 0,
+        "skipped_off_teachers": skipped_off_teachers,
+        "no_active_timetable": len(teachers_without_timetable) > 0 and len(created) == 0,
+    }
+
+
+def reconcile_stale_running_lectures(running_lecture_id=None, now=None):
+    """
+    Reconcile any lectures left in 'Running' state from a previous crashed or stopped
+    server process without fabricating attendance.
+    """
+    current = ist_now(now)
+    current_date = current.strftime("%Y-%m-%d")
+    current_hhmm = current.strftime("%H:%M")
+    now_iso = current.strftime("%Y-%m-%d %H:%M:%S")
+    updated = 0
+
+    with _db_cursor() as connection:

@@ -1,0 +1,484 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard{% endblock %}
+{% block page_title %}Dashboard{% endblock %}
+
+{% block content %}
+<div
+    id="dashboardRoot"
+    data-records='{{ records | tojson | forceescape }}'
+    data-roster='{{ roster | tojson | forceescape }}'
+    data-all-students='{{ all_teacher_students | tojson | forceescape }}'
+    data-reviews='{{ pending_reviews | tojson | forceescape }}'
+    data-unknown-captures='{{ unknown_captures | tojson | forceescape }}'
+    data-recognition='{{ recognition | tojson | forceescape }}'
+    data-lecture-id="{{ selected_lecture.id if selected_lecture else '' }}"
+    data-selected-date="{{ selected_date or today_iso }}"
+    data-context-label="{{ (selected_lecture.class_name ~ ' (' ~ selected_lecture.division ~ ') | ' ~ selected_lecture.lecture_date ~ ' | ' ~ selected_lecture.subject) if selected_lecture else (context_filters.default_class ~ ' (' ~ context_filters.default_division ~ ') | ' ~ (selected_date or today_iso)) }}"
+>
+    <div class="dashboard-header-bar">
+        <div class="dashboard-info-line">
+            <strong>Date:</strong> {{ selected_date or today_iso }}{% if is_today_view %} <span class="badge badge-approved" style="font-size: 11px;">Today</span>{% endif %}
+            {% if selected_lecture %}
+                &nbsp;|&nbsp; <strong>Lecture:</strong> {{ selected_lecture.subject }}{% if selected_lecture.is_extra %} <span class="badge badge-approved" style="font-size: 11px;">Extra</span>{% elif selected_lecture.slot_label and selected_lecture.slot_label != selected_lecture.subject %} ({{ selected_lecture.slot_label }}){% endif %} ({{ selected_lecture.class_name }} {{ selected_lecture.division }}) | {{ selected_lecture.lecture_date }} {{ selected_lecture.start_time|time12 }}–{{ selected_lecture.end_time|time12 }}{% if selected_lecture.assigned_teacher %} · {{ selected_lecture.assigned_teacher }}{% endif %}
+                &nbsp;|&nbsp;
+                <span class="badge {{ 'badge-present' if selected_lecture.effective_status == 'Running' else ('badge-approved' if selected_lecture.effective_status == 'Completed' else ('badge-absent' if selected_lecture.effective_status == 'Missed' else ('badge-rejected' if selected_lecture.effective_status in ('Failed', 'Cancelled') else 'badge-neutral'))) }}" id="lectureStatusBadge">
+                    {{ selected_lecture.effective_status or 'Scheduled' }}
+                </span>
+            {% else %}
+                &nbsp;|&nbsp; <strong>Lecture:</strong> No lecture scheduled for {{ selected_date or today_iso }}
+            {% endif %}
+        </div>
+
+        <div class="toolbar-group">
+            <input
+                type="date"
+                id="dashboardDateSelect"
+                class="input"
+                value="{{ selected_date or today_iso }}"
+                aria-label="Select dashboard attendance date"
+                style="width: auto; min-width: 145px;"
+            >
+            {% if lectures %}
+                <select id="lectureSelect" class="select" aria-label="Select Lecture">
+                    {% for lec in lectures %}
+                        <option value="{{ lec.id }}" {% if selected_lecture and lec.id == selected_lecture.id %}selected{% endif %}>
+                            {{ lec.subject }}{% if lec.is_extra %} [Extra]{% endif %} ({{ lec.class_name }} {{ lec.division }}, {{ lec.start_time|time12 }}–{{ lec.end_time|time12 }}) [{{ lec.effective_status }}]
+                        </option>
+                    {% endfor %}
+                </select>
+            {% endif %}
+            <a href="{{ url_for('lectures', tab='extra') }}" class="btn btn-teal btn-sm">+ Extra Lecture</a>
+            <button type="button" id="dashboardRefreshBtn" class="btn btn-secondary">Refresh</button>
+        </div>
+    </div>
+
+    {% if analytics and analytics.today_off.is_off %}
+        <div class="alert alert-info" style="margin-bottom: 16px;">
+            <strong>Non-Working Day ({{ analytics.today_off.reason }}):</strong> Normal scheduled lectures and automatic camera start are paused today. Historical attendance remains untouched.
+        </div>
+    {% endif %}
+
+    {% if analytics %}
+    <section class="overview-grid" aria-label="Overview Metrics">
+        <div class="overview-card">
+            <div class="summary-label">Registered Students</div>
+            <div class="overview-value" id="ovRegisteredCount">{{ analytics.total_registered_students }}</div>
+            <div class="summary-subhint">
+                Enrolled in database · <a href="{{ url_for('students') }}">Manage roster</a>
+            </div>
+        </div>
+
+        <div class="overview-card">
+            <div class="summary-label">Today's Current Lecture</div>
+            {% if analytics.current_lecture %}
+                <div class="overview-title">{{ analytics.current_lecture.subject }}</div>
+                <div class="summary-subhint mono">{{ analytics.current_lecture.start_time|time12 }}–{{ analytics.current_lecture.end_time|time12 }} · {{ analytics.current_lecture.class_name }} ({{ analytics.current_lecture.division }})</div>
+            {% elif analytics.today_off.is_off %}
+                <div class="overview-title">{{ analytics.today_off.reason }}</div>
+                <div class="summary-subhint">Auto-camera paused</div>
+            {% else %}
+                <div class="overview-title">No active slot right now</div>
+                <div class="summary-subhint">{{ analytics.today_summary.lectures_total }} lecture(s) scheduled today</div>
+            {% endif %}
+        </div>
+
+        <div class="overview-card">
+            <div class="summary-label">Next Scheduled Lecture</div>
+            {% if analytics.next_lecture %}
+                <div class="overview-title">{{ analytics.next_lecture.subject }}</div>
+                <div class="summary-subhint mono">{{ analytics.next_lecture.lecture_date }} · {{ analytics.next_lecture.start_time|time12 }}–{{ analytics.next_lecture.end_time|time12 }}</div>
+            {% else %}
+                <div class="overview-title">No upcoming lectures</div>
+                <div class="summary-subhint"><a href="{{ url_for('timetable') }}">Configure Semester Timetable</a></div>
+            {% endif %}
+        </div>
+
+        <div class="overview-card">
+            <div class="summary-label">Today's Daily Summary</div>
+            <div class="overview-value teal" id="ovTodayPresent">{{ analytics.today_summary.present }} <span style="font-size: 13px; color: var(--text-muted); font-weight: 500;">present</span></div>
+            <div class="summary-subhint" id="ovTodaySubhint">
+                {{ analytics.today_summary.absent }} absent · {{ analytics.today_summary.needs_review }} review · {{ analytics.today_summary.lectures_total }} lecture(s)
+            </div>
+        </div>
+    </section>
+    {% endif %}
+
+
+    {% if selected_lecture %}
+    <section class="card recognition-bar" aria-label="Face Recognition Control">
+        <div class="card-body recognition-bar-inner">
+            <div class="recognition-info">
+                <div class="recognition-title-row">
+                    <strong>SFace Camera Recognition</strong>
+                    <span
+                        id="recognitionStatusBadge"
+                        class="badge {{ 'badge-present' if recognition.status == 'Running' else ('badge-neutral' if recognition.status == 'Not Started' else 'badge-rejected') }}"
+                    >
+                        {{ recognition.status }}
+                    </span>
+                    {% set cam_health = recognition.camera_health or 'Disconnected' %}
+                    <span
+                        id="cameraHealthBadge"
+                        class="badge {{ 'badge-present' if cam_health == 'Connected' else ('badge-late' if cam_health == 'Reconnecting' else ('badge-absent' if cam_health == 'Error' else 'badge-neutral')) }}"
+                        title="Camera stream health status"
+                    >
+                        Camera: {{ cam_health }}
+                    </span>
+                    <button
+                        type="button"
+                        id="autoSchedulerToggleBtn"
+                        class="btn btn-sm {{ 'btn-approve' if recognition.auto_scheduler_enabled else 'btn-secondary' }}"
+                        data-enabled="{{ 'true' if recognition.auto_scheduler_enabled else 'false' }}"
+                        title="Automatically start/stop camera for scheduled lecture windows"
+                    >
+                        Auto-Start: {{ 'ON' if recognition.auto_scheduler_enabled else 'OFF' }}
+                    </button>
+                </div>
+                <p class="recognition-meta" id="recognitionStatusMessage">
+                    {% if recognition.error %}
+                        {{ recognition.error }}
+                    {% elif selected_lecture.effective_status == 'Failed' and selected_lecture.status_reason %}
+                        {{ selected_lecture.status_reason }}
+                    {% elif selected_lecture.effective_status == 'Missed' %}
+                        Scheduled window ({{ selected_lecture.start_time|time12 }}–{{ selected_lecture.end_time|time12 }}) passed while offline or without camera attendance. No attendance was fabricated.
+                    {% elif recognition.message %}
+                        {{ recognition.message }}
+                    {% elif recognition.events %}
+                        {{ recognition.events[0].time|time12 }} - {{ recognition.events[0].message }}
+                    {% elif not summary.has_roster %}
+                        No students found in roster for {{ selected_lecture.class_name }} ({{ selected_lecture.division }}). Add students before taking attendance.
+                    {% elif not lecture_is_active_now %}
+                        Outside scheduled time ({{ selected_lecture.lecture_date }} {{ selected_lecture.start_time|time12 }}–{{ selected_lecture.end_time|time12 }}). Recognition starts automatically during the active slot.
+                    {% else %}
+                        Ready for {{ selected_lecture.subject }} ({{ selected_lecture.start_time|time12 }}–{{ selected_lecture.end_time|time12 }}). Auto-start will open the camera or click Start Recognition.
+                    {% endif %}
+                </p>
+                <p class="summary-subhint mono" id="cameraHealthMeta" style="margin-top: 4px;">
+                    {{ recognition.camera_source or 'Local Webcam' }} · Last frame: {{ (recognition.last_frame_at|datetime12) or '—' }}{% if recognition.reconnect_attempts %} · Reconnect attempts: {{ recognition.reconnect_attempts }}/{{ recognition.max_reconnect_attempts or 3 }}{% endif %}{% if recognition.health_message %} · {{ recognition.health_message }}{% endif %}
+                </p>
+
+                {% if selected_lecture.effective_status in ('Missed', 'Failed') %}
+                <div class="recovery-strip" id="recoveryStrip">
+                    <span class="muted">Safe recovery:</span>
+                    <button type="button" id="recoverLectureBtn" class="btn btn-secondary btn-sm">
+                        Create Recovery Slot (30 min)
+                    </button>
+                    <a href="{{ url_for('reviews', lecture_id=selected_lecture.id) }}" class="btn btn-secondary btn-sm">
+                        Log Exception Review
+                    </a>
+                </div>
+                {% endif %}
+            </div>
+
+            <div class="toolbar-group">
+                <button
+                    type="button"
+                    id="startRecognitionBtn"
+                    class="btn btn-teal"
+                    {% if recognition.status == 'Running' or recognition.camera_busy %}disabled{% endif %}
+                >
+                    Start Recognition
+                </button>
+                <button
+                    type="button"
+                    id="stopRecognitionBtn"
+                    class="btn btn-danger"
+                    {% if recognition.status != 'Running' %}disabled{% endif %}
+                >
+                    Stop Recognition
+                </button>
+            </div>
+        </div>
+    </section>
+    {% else %}
+    <section class="card recognition-bar" aria-label="Camera Status">
+        <div class="card-body recognition-bar-inner">
+            <div class="recognition-info">
+                <div class="recognition-title-row">
+                    <strong>SFace Camera Recognition</strong>
+                    <span
+                        id="recognitionStatusBadge"
+                        class="badge {{ 'badge-present' if recognition.status == 'Running' else ('badge-neutral' if recognition.status == 'Not Started' else 'badge-rejected') }}"
+                    >
+                        {{ recognition.status }}
+                    </span>
+                    {% set cam_health = recognition.camera_health or 'Disconnected' %}
+                    <span
+                        id="cameraHealthBadge"
+                        class="badge {{ 'badge-present' if cam_health == 'Connected' else ('badge-late' if cam_health == 'Reconnecting' else ('badge-absent' if cam_health == 'Error' else 'badge-neutral')) }}"
+                        title="Camera stream health status"
+                    >
+                        Camera: {{ cam_health }}
+                    </span>
+                    <button
+                        type="button"
+                        id="autoSchedulerToggleBtn"
+                        class="btn btn-sm {{ 'btn-approve' if recognition.auto_scheduler_enabled else 'btn-secondary' }}"
+                        data-enabled="{{ 'true' if recognition.auto_scheduler_enabled else 'false' }}"
+                        title="Automatically start/stop camera for scheduled lecture windows"
+                    >
+                        Auto-Start: {{ 'ON' if recognition.auto_scheduler_enabled else 'OFF' }}
+                    </button>
+                </div>
+                <p class="summary-subhint mono" id="cameraHealthMeta" style="margin-top: 4px;">
+                    {{ recognition.camera_source or 'Local Webcam' }} · Last frame: {{ (recognition.last_frame_at|datetime12) or '—' }} · No lecture scheduled for {{ selected_date or today_iso }}
+                </p>
+            </div>
+        </div>
+    </section>
+    {% endif %}
+
+    {% if selected_lecture %}
+    <section class="card" id="liveCameraCard" aria-label="Live Camera Preview">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">Live Camera Preview</h2>
+                <p class="card-subtitle" id="liveCameraMessage">
+                    {% if recognition.status == 'Running' %}
+                        Connecting to camera preview...
+                    {% else %}
+                        Start Recognition to view the live camera.
+                    {% endif %}
+                </p>
+            </div>
+        </div>
+        <div class="card-body">
+            <div id="liveCameraPlaceholder" class="empty-state"
+                 {% if recognition.status == 'Running' %}hidden{% endif %}>
+                <p>Camera preview will appear here when recognition is running.</p>
+            </div>
+            <img
+                id="liveCameraImage"
+                src="{{ url_for('video_feed') }}"
+                alt="Live camera preview"
+                style="display: {{ 'block' if recognition.status == 'Running' else 'none' }}; width: 100%; max-width: 900px; aspect-ratio: 16 / 9; object-fit: contain; background: #111; border-radius: 8px;"
+            >
+        </div>
+    </section>
+    {% endif %}
+
+    <section class="summary-grid" aria-label="Attendance Summary">
+        <button type="button" class="summary-card summary-card-btn" data-card-type="total" aria-haspopup="dialog">
+            <div class="summary-label">Total Students <span class="summary-hint">View</span></div>
+            <div class="summary-value" id="kpiTotalStudents">{{ summary.total_students }}</div>
+        </button>
+
+        <button type="button" class="summary-card summary-card-btn" data-card-type="present" aria-haspopup="dialog">
+            <div class="summary-label">Present <span class="summary-hint">View</span></div>
+            <div class="summary-value teal" id="kpiPresent">{{ summary.present }}</div>
+        </button>
+
+        <button type="button" class="summary-card summary-card-btn" data-card-type="absent" aria-haspopup="dialog">
+            <div class="summary-label">Absent <span class="summary-hint">View</span></div>
+            <div class="summary-value red" id="kpiAbsent">{{ summary.absent }}</div>
+            <div class="summary-subhint" id="kpiAbsentSubhint">
+                {{ 'Finalized' if summary.attendance_finalized else 'Finalized after lecture' }}
+            </div>
+        </button>
+
+        <button type="button" class="summary-card summary-card-btn" data-card-type="review" aria-haspopup="dialog">
+            <div class="summary-label">Review Required <span class="summary-hint">View</span></div>
+            <div class="summary-value amber" id="kpiNeedsReview">{{ summary.needs_review }}</div>
+        </button>
+
+        <button type="button" class="summary-card summary-card-btn" data-card-type="unknown" aria-haspopup="dialog">
+            <div class="summary-label">Unknown <span class="summary-hint">Review</span></div>
+            {% set live_unknown = recognition.unknown_count or 0 %}
+            {% set cap_unknown = summary.unknown_faces if summary.unknown_faces is defined else (unknown_captures | length) %}
+            {% set display_unknown = ([live_unknown, cap_unknown] | max) if recognition.status == 'Running' else cap_unknown %}
+            <div class="summary-value red" id="kpiUnknown">{{ display_unknown }}</div>
+            {% set pending_unknown_count = unknown_captures | selectattr('review_status', 'equalto', 'Pending') | list | length %}
+            <div class="summary-subhint" id="kpiUnknownCaptured">{{ pending_unknown_count }} pending · {{ cap_unknown }} captured</div>
+        </button>
+    </section>
+
+    <section class="card">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">{% if is_today_view %}Today's Attendance List{% else %}Attendance List ({{ selected_date }}){% endif %}</h2>
+                <p class="card-subtitle" id="dashboardRecordCount">
+                    {% if selected_lecture %}
+                        {{ records|length }} student record(s) for {{ selected_lecture.subject }} ({{ selected_lecture.lecture_date }})
+                    {% else %}
+                        No lectures scheduled for {{ selected_date or today_iso }}
+                    {% endif %}
+                </p>
+            </div>
+        </div>
+
+        {% if selected_lecture %}
+            <div class="toolbar">
+                <div class="toolbar-group">
+                    <input
+                        type="text"
+                        id="dashboardSearch"
+                        class="input"
+                        placeholder="Search student name..."
+                        aria-label="Search student name"
+                    >
+                    <select id="dashboardStatusFilter" class="select" aria-label="Filter by attendance status">
+                        <option value="">All Statuses</option>
+                        <option value="Present">Present</option>
+                        <option value="Late">Late</option>
+                        <option value="Approved">Approved</option>
+                        <option value="Absent">Absent</option>
+                        <option value="Pending">Pending</option>
+                        <option value="Needs Review">Review Required</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="table-wrap">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Student Name</th>
+                            <th>Roll Number</th>
+                            <th>Attendance Status</th>
+                            <th>Entry Time</th>
+                            <th>Last Seen Time</th>
+                            <th>Correction</th>
+                        </tr>
+                    </thead>
+                    <tbody id="dashboardTableBody"></tbody>
+                </table>
+            </div>
+        {% else %}
+            <div class="empty-state">
+                <h3>No lectures scheduled for {{ selected_date or today_iso }}</h3>
+                <p>Only the selected day's attendance is shown here so previous days' records are never mixed in. Use the date picker above, check past records in <a href="{{ url_for('history') }}">Attendance History</a>, or configure your timetable.</p>
+                <div class="toolbar-group" style="justify-content: center;">
+                    <a href="{{ url_for('history') }}" class="btn btn-secondary">Attendance History</a>
+                    <a href="{{ url_for('timetable') }}" class="btn btn-teal">Semester Timetable</a>
+                    <a href="{{ url_for('lectures') }}" class="btn btn-primary">Go to Lectures</a>
+                </div>
+            </div>
+        {% endif %}
+    </section>
+
+    {% if analytics %}
+    <div class="two-col" style="margin-top: 18px;">
+        <section class="card">
+            <div class="card-header">
+                <div>
+                    <h2 class="card-title">Weekly Attendance Trend (Last 7 Days)</h2>
+                    <p class="card-subtitle">Daily attendance rate across conducted lectures</p>
+                </div>
+                <a href="{{ url_for('reports', report_type='weekly') }}" class="btn btn-secondary btn-sm">Full Report</a>
+            </div>
+            <div class="card-body">
+                <div class="weekly-chart" id="weeklyChartContainer">
+                    {% for day in analytics.weekly_chart %}
+                        {% set bar_pct = day.rate if day.rate is not none else 0 %}
+                        <div class="chart-col" title="{{ day.date }}: {{ day.day_status }}{% if day.rate is not none %} ({{ day.rate }}%){% endif %}">
+                            <div class="chart-val mono">
+                                {% if day.is_off %}Off{% elif day.rate is not none %}{{ day.rate|int }}%{% else %}—{% endif %}
+                            </div>
+                            <div class="chart-track">
+                                <div
+                                    class="chart-bar {{ 'chart-bar-off' if day.is_off else '' }}"
+                                    style="height: {{ bar_pct if not day.is_off else 16 }}%;"
+                                ></div>
+                            </div>
+                            <div class="chart-lbl">{{ day.weekday }}</div>
+                        </div>
+                    {% endfor %}
+                </div>
+            </div>
+        </section>
+
+        <section class="card">
+            <div class="card-header">
+                <div>
+                    <h2 class="card-title">Recent Attendance Activity</h2>
+                    <p class="card-subtitle">Latest verified camera attendance entries</p>
+                </div>
+                <a href="{{ url_for('history') }}" class="btn btn-secondary btn-sm">View History</a>
+            </div>
+            <div class="card-body" style="padding: 0;">
+                {% if analytics.recent_activity %}
+                    <div class="table-wrap">
+                        <table class="table" style="min-width: 360px;">
+                            <thead>
+                                <tr>
+                                    <th>Student</th>
+                                    <th>Subject</th>
+                                    <th>Date &amp; Time</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for act in analytics.recent_activity[:6] %}
+                                    <tr>
+                                        <td><strong>{{ act.student_name }}</strong></td>
+                                        <td>{{ act.subject }}</td>
+                                        <td class="mono">{{ act.attendance_date }} {{ act.attendance_time|time12 }}</td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                {% else %}
+                    <div class="empty-state" style="padding: 24px 16px;">
+                        <p style="margin: 0;">No recent camera attendance entries yet.</p>
+                    </div>
+                {% endif %}
+            </div>
+        </section>
+    </div>
+    {% endif %}
+
+    <div class="modal-backdrop" id="manualCorrectModal" hidden role="dialog" aria-modal="true" aria-labelledby="mcModalTitle">
+        <div class="modal-dialog" style="max-width: 500px;">
+            <div class="card-header">
+                <div>
+                    <h2 class="card-title" id="mcModalTitle">Confirm Attendance Correction</h2>
+                    <p class="card-subtitle" id="mcStudentLabel"></p>
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" id="closeMcModalBtn">Close</button>
+            </div>
+            <form class="card-body" id="manualCorrectForm">
+                <input type="hidden" id="mcStudentName" value="">
+                <div class="form-group" style="margin-bottom: 10px;">
+                    <label class="form-label" for="mcTargetStatus">Correction Status</label>
+                    <select class="select" id="mcTargetStatus" required>
+                        <option value="Approved">Approved (Present)</option>
+                        <option value="Excused">Approved (Excused)</option>
+                        <option value="Rejected">Reject Exception / Mark Absent</option>
+                    </select>
+                </div>
+                <div class="form-group" style="margin-bottom: 10px;">
+                    <label class="form-label" for="mcReason">Reason (required for audit log)</label>
+                    <input class="input" type="text" id="mcReason" placeholder="e.g. Student present in front row, camera occluded" required>
+                </div>
+                <div class="form-group" style="margin-bottom: 12px;">
+                    <label class="form-label" for="mcNote">Teacher Note (optional)</label>
+                    <input class="input" type="text" id="mcNote" placeholder="Optional note">
+                </div>
+                <label class="consent-label" style="margin-bottom: 12px;">
+                    <input type="checkbox" id="mcConfirmCheck" required>
+                    <span>I confirm this manual attendance correction should be recorded in the audit log.</span>
+                </label>
+                <div class="toolbar-group" style="justify-content: flex-end;">
+                    <button type="button" class="btn btn-secondary btn-sm" id="cancelMcModalBtn">Cancel</button>
+                    <button type="submit" class="btn btn-primary btn-sm">Confirm Correction</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="modal-backdrop" id="cardDetailModal" hidden role="dialog" aria-modal="true" aria-labelledby="cardModalTitle">
+        <div class="modal-dialog">
+            <div class="card-header">
+                <div>
+                    <h2 class="card-title" id="cardModalTitle">Details</h2>
+                    <p class="card-subtitle" id="cardModalSubtitle"></p>
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" id="closeCardModalBtn">Close</button>
+            </div>
+            <div class="card-body modal-body-scroll" id="cardModalBody"></div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
